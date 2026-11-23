@@ -1,0 +1,15 @@
+# 复制为同目录的 agent_model.ini，在副本中填写 API Key。
+[models]
+default = deepseek-flash
+
+[deepseek-flash]
+model = deepseek-flash
+base_url = https://api.deepseek.com
+api_key =
+supports_tool_calling = true
+supports_vision = true
+extra_body = {"thinking": {"type": "disabled"}}
+
+[cache]
+# 允许同一次测试中的后续轮次回放 act 步骤。
+enabled = true

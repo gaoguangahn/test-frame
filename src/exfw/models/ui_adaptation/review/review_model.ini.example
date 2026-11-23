@@ -1,0 +1,9 @@
+# 复制为同目录的 review_model.ini，在副本中填写截图审核用的 API Key。
+[models]
+default = deepseek-flash
+
+[deepseek-flash]
+model = deepseek-flash
+base_url = https://api.deepseek.com
+api_key =
+extra_body = {"thinking": {"type": "disabled"}}

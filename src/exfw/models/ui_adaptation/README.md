@@ -38,17 +38,7 @@ uv run python -m pytest tests/ui_adaptation --testbed lab_a
 
 启动巡检时加 `--ui-review`，本次运行的巡检用例都会开启在线审核。默认关闭，也可以给单条用例的 `inspect_app` 传 `review=True`。
 
-在线审核和单独抽查都从 `review/review_model.ini` 读取支持图片输入的模型。首次使用时在该目录创建本地 INI，直接填写地址和 Key。可选的 `extra_body` 用于传入服务商请求参数。更改 `[models]` 下的 `default` 可切换默认审核模型。
-
-```ini
-[models]
-default = vision
-
-[vision]
-base_url = https://your-model-gateway.example/v1
-model = your-vision-model
-api_key = YOUR_API_KEY
-```
+在线审核和单独抽查共用截图审核配置。首次使用时，将 [review_model.ini.example](review/review_model.ini.example) 复制为同目录的 `review_model.ini`，在副本中填写 `api_key`。可选的 `extra_body` 用于传入服务商请求参数。更改 `[models]` 下的 `default` 可切换到其他支持图片输入的模型。
 
 ```bash
 uv run python -m pytest tests/ui_adaptation --testbed lab_a --ui-review
