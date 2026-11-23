@@ -31,9 +31,3 @@ def testbed_name(run_config: RunConfig) -> str | None:
 def output_dir(run_config: RunConfig) -> Path:
     """获取本次执行产物的输出根目录。"""
     return run_config.output_dir
-
-
-@pytest.fixture(scope="session")
-def resources_dir(run_config: RunConfig) -> Path:
-    """获取项目资源目录。该目录由配置文件 runtime.resources_dir 指定。"""
-    return run_config.resources_dir

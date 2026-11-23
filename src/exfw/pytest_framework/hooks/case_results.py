@@ -53,8 +53,6 @@ def pytest_runtest_makereport(item: pytest.Item, call: pytest.CallInfo):
         nodeid=report.nodeid,
         round_no=current_round,
     )
-    case_artifacts.case_dir.mkdir(parents=True, exist_ok=True)
-
     result = _build_case_result(
         item=item,
         phase_reports=phase_reports,
@@ -81,7 +79,6 @@ def _build_case_artifacts(*, run_config: RunConfig, nodeid: str, round_no: int):
         output_dir=run_config.output_dir,
         round_no=round_no,
         nodeid=nodeid,
-        use_round_dir=run_config.artifact_layout == "round",
     )
 
 
@@ -166,19 +163,15 @@ def _convert_steps_timestamps(
 
 
 def _build_artifacts_index(*, output_dir: Path, case_dir: Path) -> dict[str, str]:
-    """构建相对 output_dir 的通用产物路径索引。"""
-
-    try:
-        relative_case_dir = case_dir.relative_to(output_dir)
-    except ValueError:
-        relative_case_dir = case_dir
-
-    return {
-        "case_dir": str(relative_case_dir),
-        "logs_dir": str(relative_case_dir / "logs"),
-        "traces_dir": str(relative_case_dir / "traces"),
-        "pictures_dir": str(relative_case_dir / "pictures"),
+    """为已生成的产物目录构建路径索引。"""
+    paths = {
+        "case_dir": case_dir,
+        "logs_dir": case_dir / "logs",
+        "traces_dir": case_dir / "traces",
+        "pictures_dir": case_dir / "pictures",
     }
+    return {name: str(path.relative_to(output_dir) if path.is_relative_to(output_dir) else path)
+            for name, path in paths.items() if path.is_dir()}
 
 
 def _select_final_report(

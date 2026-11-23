@@ -1,6 +1,3 @@
-runtime:
-  resources_dir: tests/debug/resources
-
 test_models:
   dynamic_model:
     upload:
@@ -16,10 +13,10 @@ test_models:
       rounds: 1
 
 testbeds:
-  lab_a:
+  AU4X016902000148:
     devices:
       - name: main
-        serial: ASPS015928000498
+        serial: AU4X016902000148
         model: PMN-AN10
         driver: adb
 

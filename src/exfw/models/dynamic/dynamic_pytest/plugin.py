@@ -2,10 +2,12 @@ from __future__ import annotations
 
 import logging
 import os
+from collections.abc import Mapping
 from dataclasses import replace
 import pytest
 import requests
 
+from exfw.aw.device.adb.exception import DeviceUnavailableError
 from exfw.models.dynamic.result import DynamicResultProcessor
 from exfw.models.dynamic.upload.service import create_server_task_id as _create_case_result_task_id
 from exfw.pytest_framework.core.runtime import EXFW_RUN_CONFIG_KEY
@@ -138,10 +140,13 @@ def pytest_runtest_makereport(item: pytest.Item, call: pytest.CallInfo):
         return
 
     devices = item.funcargs.get("devices") if hasattr(item, "funcargs") else None
-    if not isinstance(devices, dict):
+    if not isinstance(devices, Mapping):
         return
 
-    main_device = devices.get("main")
+    try:
+        main_device = devices.get("main")
+    except DeviceUnavailableError:
+        return
     serial = getattr(main_device, "serial", None)
     if not isinstance(serial, str) or not serial:
         return

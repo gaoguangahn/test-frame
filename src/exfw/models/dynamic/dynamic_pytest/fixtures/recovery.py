@@ -1,9 +1,11 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import Mapping
 
 import pytest
 
+from exfw.aw.device import AdbDriver
 from exfw.models.dynamic.dynamic_pytest.runtime import get_dynamic_model_runtime
 from exfw.models.dynamic.services.failure_recovery import recover_to_desktop
 
@@ -11,12 +13,12 @@ from exfw.models.dynamic.services.failure_recovery import recover_to_desktop
 @pytest.fixture(scope="function", autouse=True)
 def dynamic_pre_case_recovery(
     pytestconfig: pytest.Config,
-    devices,
+    devices: Mapping[str, AdbDriver],
 ) -> None:
     """在动态模型下一个用例开始采集前，恢复上一失败用例遗留的设备状态。"""
 
     runtime = get_dynamic_model_runtime(pytestconfig)
-    main_device = devices.get("main") if isinstance(devices, dict) else None
+    main_device = devices.get("main")
     serial = getattr(main_device, "serial", None)
 
     if main_device is None or not isinstance(serial, str) or not serial:

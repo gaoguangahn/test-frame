@@ -65,12 +65,12 @@ def test_final_summary_keeps_live_failures_even_when_session_results_are_incompl
 
 
 def test_pytest_events_and_native_failure_report(tmp_path):
-    (tmp_path / "project.yaml").write_text("runtime:\n  resources_dir: .\n", encoding="utf-8")
+    (tmp_path / "project.yaml").write_text("{}\n", encoding="utf-8")
     (tmp_path / "conftest.py").write_text('pytest_plugins = ["exfw.pytest_framework.plugin"]\n', encoding="utf-8")
     (tmp_path / "test_example.py").write_text('def test_ok(): pass\ndef test_bad(): assert False\n', encoding="utf-8")
     output = tmp_path / "output"
     events_file = tmp_path / "events.jsonl"
-    env = dict(os.environ, EXFW_PROGRESS_FILE=str(events_file), EXFW_RUNNER_MODE="1", EXFW_SESSION_OUTPUT=str(output))
+    env = dict(os.environ, EXFW_PROGRESS_FILE=str(events_file), EXFW_RUNNER_MODE="1")
     cmd = [sys.executable, "-m", "pytest", "-p", "exfw.models.dynamic.dynamic_pytest.progress_events",
            str(tmp_path / "test_example.py"), "-q", "-p", "no:cacheprovider", "--rounds", "2",
            "--project-config", str(tmp_path / "project.yaml"), "--output-dir", str(output)]
@@ -87,9 +87,7 @@ def test_pytest_events_and_native_failure_report(tmp_path):
 def test_runner_two_subprocesses_and_final_failures(tmp_path):
     from exfw.models.dynamic.runner.config import DynamicRunnerConfig, DynamicRunnerTask
     from exfw.models.dynamic.runner.main import run_tasks
-    (tmp_path / "project.yaml").write_text('''runtime:
-  resources_dir: .
-testbeds:
+    (tmp_path / "project.yaml").write_text('''testbeds:
   one:
     devices: [{name: main, serial: A, driver: adb}]
   two:
@@ -99,20 +97,25 @@ testbeds:
     (tmp_path / "test_case.py").write_text('def test_bad(): assert False\n', encoding="utf-8")
     out = tmp_path / 'out'
     config = DynamicRunnerConfig(tmp_path / 'project.yaml', tmp_path, tmp_path / 'test_case.py', out, 2)
-    tasks = [DynamicRunnerTask('one', 'A', out / 'A'), DynamicRunnerTask('two', 'B', out / 'B')]
+    tasks = [DynamicRunnerTask('one', 'A', out / 'one'), DynamicRunnerTask('two', 'B', out / 'two')]
     terminal = Terminal(tasks, io.StringIO())
     results = run_tasks(runner_config=config, tasks=tasks, terminal=terminal)
     terminal.summary(results, out)
     assert all(item['exit_code'] == 1 for item in results)
     assert all(terminal.states[s].failed == 2 for s in ('A', 'B'))
     assert terminal.stream.getvalue().count('第 2 轮') == 2
-    assert all((out / s / 'pytest-output.log').is_file() for s in ('A', 'B'))
+    assert all((out / bed / 'pytest-output.log').is_file() for bed in ('one', 'two'))
+    assert all((out / bed / 'session_result.json').is_file() for bed in ('one', 'two'))
 
 
 def test_direct_pytest_keeps_native_output_and_optional_console_log(tmp_path):
-    (tmp_path / "project.yaml").write_text("runtime:\n  resources_dir: .\n", encoding="utf-8")
+    (tmp_path / "project.yaml").write_text("{}\n", encoding="utf-8")
     (tmp_path / "conftest.py").write_text('pytest_plugins = ["exfw.pytest_framework.plugin"]\n', encoding="utf-8")
-    (tmp_path / "test_case.py").write_text('def test_bad(test_logger):\n    test_logger.warning("CASE_" + "DEBUG_MARKER")\n    assert False\n', encoding="utf-8")
+    (tmp_path / "test_case.py").write_text(
+        'def test_ok(test_logger):\n    test_logger.debug("PASS_DEBUG_MARKER")\n'
+        'def test_bad(test_logger):\n    test_logger.warning("CASE_" + "DEBUG_MARKER")\n    assert False\n',
+        encoding="utf-8",
+    )
     base = [sys.executable, "-m", "pytest", str(tmp_path / "test_case.py"), "-q", "-p", "no:cacheprovider", "--project-config", str(tmp_path / "project.yaml")]
     env = dict(os.environ)
     env.pop("EXFW_RUNNER_MODE", None)
@@ -120,11 +123,13 @@ def test_direct_pytest_keeps_native_output_and_optional_console_log(tmp_path):
     normal = subprocess.run(base + ["--output-dir", str(tmp_path / "normal")], cwd=tmp_path, env=env, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30)
     assert normal.returncode == 1 and "AssertionError" in normal.stdout
     assert "| WARNING  |" not in normal.stdout + normal.stderr
-    assert "CASE_DEBUG_MARKER" in (tmp_path / "normal" / "debug" / "execution.log").read_text(encoding="utf-8")
-    assert "AssertionError" in (tmp_path / "normal" / "debug" / "pytest-output.log").read_text(encoding="utf-8")
+    assert "PASS_DEBUG_MARKER" not in normal.stdout + normal.stderr
+    assert "CASE_DEBUG_MARKER" in (tmp_path / "normal" / "execution.log").read_text(encoding="utf-8")
+    assert "AssertionError" in (tmp_path / "normal" / "pytest-output.log").read_text(encoding="utf-8")
     verbose = subprocess.run(base + ["--output-dir", str(tmp_path / "verbose"), "--exfw-console-log"], cwd=tmp_path, env=env, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30)
     assert verbose.returncode == 1
     assert "| WARNING  |" in verbose.stdout + verbose.stderr
+    assert "PASS_DEBUG_MARKER" in verbose.stdout + verbose.stderr
 
 
 def test_interactive_terminal_refreshes_without_losing_failures(monkeypatch):

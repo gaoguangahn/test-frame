@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import logging
 import os
+from collections.abc import Callable
+from contextlib import AbstractContextManager, nullcontext
 from contextvars import ContextVar
 from pathlib import Path
 
@@ -16,7 +18,19 @@ class ContextFilter(logging.Filter):
         return True
 
 
-def configure_logging(log_dir: Path, *, console: bool = False) -> Path:
+class _ConsoleHandler(logging.StreamHandler):
+    def __init__(self, suspend_capture: Callable[[], AbstractContextManager]):
+        super().__init__()
+        self.suspend_capture = suspend_capture
+
+    def emit(self, record: logging.LogRecord) -> None:
+        # pytest 默认捕获用例输出，实时日志只在写这一条时临时恢复终端。
+        with self.suspend_capture():
+            super().emit(record)
+
+
+def configure_logging(log_dir: Path, *, console: bool = False,
+                      suspend_capture: Callable[[], AbstractContextManager] = nullcontext) -> Path:
     """
     初始化框架日志。
 
@@ -37,12 +51,6 @@ def configure_logging(log_dir: Path, *, console: bool = False) -> Path:
         fmt=("%(asctime)s.%(msecs)03d | %(levelname)-8s | round=%(exfw_round)s | case=%(exfw_case)s | %(name)s | %(message)s"),
         datefmt="%Y-%m-%d %H:%M:%S",
     )
-
-    # 控制台只显示 INFO 及以上，避免输出过多 DEBUG 信息。
-    console_handler = logging.StreamHandler()
-    console_handler.setLevel(logging.INFO)
-    console_handler.addFilter(ContextFilter())
-    console_handler.setFormatter(formatter)
 
     # 文件记录 DEBUG 及以上，便于问题排查。
     file_handler = logging.FileHandler(
@@ -67,9 +75,11 @@ def configure_logging(log_dir: Path, *, console: bool = False) -> Path:
         handler.close()
 
     if console and not os.environ.get("EXFW_RUNNER_MODE"):
+        console_handler = _ConsoleHandler(suspend_capture)
+        console_handler.setLevel(logging.DEBUG)
+        console_handler.addFilter(ContextFilter())
+        console_handler.setFormatter(formatter)
         framework_logger.addHandler(console_handler)
-    else:
-        console_handler.close()
     framework_logger.addHandler(file_handler)
 
     return log_file

@@ -23,13 +23,19 @@ class LLMClient:
     ) -> LLMResponse:
         """调用 LLM 对话。"""
         data = {
+            **self.config.extra_body,
             "model": self.config.model,
             "messages": messages,
-            "temperature": self.config.temperature,
-            "top_p": self.config.top_p,
-            "max_tokens": max_tokens or self.config.max_tokens,
             "stream": stream,
         }
+        if max_tokens is not None:
+            data["max_tokens"] = max_tokens
+        elif "max_completion_tokens" not in data:
+            data.setdefault("max_tokens", self.config.max_tokens)
+        if self.config.temperature is not None:
+            data.setdefault("temperature", self.config.temperature)
+        if self.config.top_p is not None:
+            data.setdefault("top_p", self.config.top_p)
 
         if tools is not None:
             data["tools"] = tools
@@ -40,6 +46,7 @@ class LLMClient:
             resp = requests.post(
                 self.config.base_url,
                 json=data,
+                headers=self.config.headers,
                 stream=stream,
                 timeout=self.config.timeout,
             )

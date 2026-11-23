@@ -128,7 +128,7 @@ def test_dynamic_capture_instances_do_not_share_collectors():
 
 
 def test_pytest_round_lifecycle_keeps_session_fixture_until_after_last_round(tmp_path):
-    (tmp_path / "project.yaml").write_text("runtime:\n  resources_dir: .\n", encoding="utf-8")
+    (tmp_path / "project.yaml").write_text("{}\n", encoding="utf-8")
     (tmp_path / "conftest.py").write_text('''
 from pathlib import Path
 import pytest

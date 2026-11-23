@@ -84,11 +84,19 @@ class DeviceManager:
     def _connect_adb(self, serial: str, model: str | None = None) -> AdbDriver:
         """连接 Android 设备"""
 
-        # 原生 adb 设备对象
-        adb_dev = adbutils.adb.device(serial) if serial else adbutils.adb.device()
+        try:
+            adb_dev = adbutils.adb.device(serial)
+            state = adb_dev.get_state()
+        except (adbutils.AdbError, OSError) as error:
+            raise ConnectionError(f"ADB 设备不可用: {serial}, {error}") from error
+        if state != "device":
+            raise ConnectionError(f"ADB 设备不可用: {serial}, 当前状态为 {state}")
 
         # 确保必要资源就绪
-        adb_install_apks_and_push_agent(serial)
+        try:
+            adb_install_apks_and_push_agent(serial)
+        except (adbutils.AdbError, OSError) as error:
+            raise ConnectionError(f"ADB 设备初始化失败: {serial}, {error}") from error
 
         # 唤醒屏幕并解锁
         try:

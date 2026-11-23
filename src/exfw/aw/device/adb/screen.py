@@ -10,6 +10,10 @@ from .base.mixin_base import AdbMixinBase
 
 
 class AdbScreenMixin(AdbMixinBase):
+    def get_screen_size(self) -> tuple[int, int]:
+        """获取当前方向下的设备坐标尺寸。"""
+        return self.device.window_size()
+
     def screenshot(self, scale_factor: float = 1.0) -> np.ndarray:
         """安卓设备截图"""
 

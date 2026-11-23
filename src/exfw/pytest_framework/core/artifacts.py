@@ -1,8 +1,9 @@
 from __future__ import annotations
 
 import hashlib
+import re
 from dataclasses import dataclass
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 
 from .path import safe_path_name
 
@@ -18,17 +19,21 @@ class CaseArtifacts:
     case_id: str
 
 
-def build_run_artifact_dir(
-    *,
-    output_dir: Path,
-    round_no: int,
-    use_round_dir: bool,
-) -> Path:
-    """按当前执行模式返回本次执行产物目录。"""
-    if use_round_dir:
-        return output_dir / f"round_{round_no:03d}"
+def build_session_output_dir(output_root: Path, testbed_name: str | None) -> Path:
+    """通用 pytest 和 runner 使用相同的测试床会话目录。"""
+    if testbed_name is None:
+        return output_root
+    if (not isinstance(testbed_name, str) or not testbed_name.strip()
+            or testbed_name != testbed_name.strip() or testbed_name.endswith(".")
+            or re.search(r'[<>:"/\\|?*\x00-\x1f]', testbed_name)
+            or PureWindowsPath(testbed_name).is_reserved()):
+        raise ValueError(f"测试床名称必须可用作目录名：{testbed_name!r}")
+    return output_root / testbed_name
 
-    return output_dir
+
+def build_run_artifact_dir(*, output_dir: Path, round_no: int) -> Path:
+    """返回该轮产物目录，普通 pytest 单次执行为第 1 轮。"""
+    return output_dir / f"round_{round_no:03d}"
 
 
 def build_case_artifacts(
@@ -36,14 +41,9 @@ def build_case_artifacts(
     output_dir: Path,
     round_no: int,
     nodeid: str,
-    use_round_dir: bool,
 ) -> CaseArtifacts:
     """返回统一用例产物路径；不提前创建目录。"""
-    run_dir = build_run_artifact_dir(
-        output_dir=output_dir,
-        round_no=round_no,
-        use_round_dir=use_round_dir,
-    )
+    run_dir = build_run_artifact_dir(output_dir=output_dir, round_no=round_no)
     case_id = build_case_id(nodeid)
     case_dir = run_dir / case_id
 

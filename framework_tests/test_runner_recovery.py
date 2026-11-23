@@ -30,13 +30,12 @@ testbeds:
     plan, tasks = load_dynamic_runner_plan(config)
     assert plan.output_dir.parent == tmp_path / 'outputs'
     assert len(plan.output_dir.name) == len('debug_20261104_123456')
-    assert tasks[0].output_dir == plan.output_dir / 'SN'
+    assert tasks[0].output_dir == plan.output_dir / 'lab'
+    assert tasks[0].main_serial == 'SN'
 
 
 def test_crashed_child_keeps_completed_data_and_partial_report(tmp_path):
-    (tmp_path / 'project.yaml').write_text('''runtime:
-  resources_dir: .
-testbeds:
+    (tmp_path / 'project.yaml').write_text('''testbeds:
   lab:
     devices: [{name: main, serial: SN, driver: adb}]
 ''', encoding='utf-8')
@@ -59,7 +58,7 @@ def test_b_crash(): os._exit(7)
     root = tmp_path / 'output'
     root.mkdir()
     cfg = DynamicRunnerConfig(tmp_path / 'project.yaml', tmp_path, tmp_path / 'test_case.py', root, None)
-    task = DynamicRunnerTask('lab', 'SN', root / 'SN')
+    task = DynamicRunnerTask('lab', 'SN', root / 'lab')
     store = TaskResultStore(cfg, [task], 1.0)
     # 即便 runner 此时被强制终止，目录和任务条目已经存在。
     assert json.loads(store.path.read_text(encoding='utf-8'))['tasks'][0]['status'] == 'pending'
@@ -67,10 +66,11 @@ def test_b_crash(): os._exit(7)
     result = run_tasks(runner_config=cfg, tasks=[task], terminal=terminal, store=store)
     assert result[0]['exit_code'] == 7
     assert json.loads(store.path.read_text(encoding='utf-8'))['tasks'][0]['status'] == 'interrupted'
-    session = json.loads((root / 'SN' / 'session_result.json').read_text(encoding='utf-8'))
+    assert json.loads(store.path.read_text(encoding='utf-8'))['tasks'][0]['output_dir'] == 'lab'
+    session = json.loads((root / 'lab' / 'session_result.json').read_text(encoding='utf-8'))
     assert session['summary']['passed'] == 1 and session['stopped_at'] is None
-    assert json.loads((root / 'SN' / 'parsed_results.json').read_text(encoding='utf-8'))['rounds']
-    data = build_report_dataset(runner_output_dir=str(root), source='local')
+    assert json.loads((root / 'lab' / 'parsed_results.json').read_text(encoding='utf-8'))['rounds']
+    data = build_report_dataset(runner_output_dir=str(root), source='local', serial=['SN'])
     assert [item['case'] for item in data.case_results] == ['test_a_completed']
     report = ReportGenerator()
     report.load_report_data(str(root), source='local')

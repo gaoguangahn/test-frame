@@ -74,7 +74,7 @@ def test_local_report_loads_only_selected_round_without_server_id(tmp_path):
 
 
 def test_pytest_session_waits_for_offline_result_before_summary(tmp_path):
-    (tmp_path / "project.yaml").write_text("runtime:\n  resources_dir: .\ntest_models:\n  dynamic_model:\n    upload:\n      enabled: false\n", encoding="utf-8")
+    (tmp_path / "project.yaml").write_text("test_models:\n  dynamic_model:\n    upload:\n      enabled: false\n", encoding="utf-8")
     (tmp_path / "conftest.py").write_text('''
 import pytest
 pytest_plugins = ["exfw.pytest_framework.plugin", "exfw.models.dynamic.dynamic_pytest.plugin"]
@@ -92,8 +92,8 @@ def dynamic_case_capture(request, case_artifacts, dynamic_case_result_reporter):
     )
 ''', encoding="utf-8")
     (tmp_path / "test_case.py").write_text("def test_ok(): pass\n", encoding="utf-8")
-    output = tmp_path / "out" / "debug"
-    process = subprocess.run([sys.executable, "-m", "pytest", str(tmp_path / "test_case.py"), "-q", "-p", "no:cacheprovider", "--project-config", str(tmp_path / "project.yaml"), "--output-dir", str(output.parent)], cwd=tmp_path, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30)
+    output = tmp_path / "out"
+    process = subprocess.run([sys.executable, "-m", "pytest", str(tmp_path / "test_case.py"), "-q", "-p", "no:cacheprovider", "--project-config", str(tmp_path / "project.yaml"), "--output-dir", str(output)], cwd=tmp_path, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30)
     assert process.returncode == 0, process.stdout + process.stderr
     session = json.loads((output / "session_result.json").read_text(encoding="utf-8"))
     dynamic = session["extensions"]["dynamic_model"]
@@ -102,7 +102,7 @@ def dynamic_case_capture(request, case_artifacts, dynamic_case_result_reporter):
     assert dynamic["processing"]["upload"] == {"disabled": 1}
     assert (output / "parsed_results.json").is_file()
     assert session["rounds"][0]["cases"][0]["extensions"]["dynamic_model"]["analysis"]["status"] == "completed"
-    runner = {"output_dir": ".", "summary": {"total": 1, "passed": 1, "failed": 0}, "tasks": [{"output_dir": "out/debug", "main_serial": "fake"}]}
+    runner = {"output_dir": ".", "summary": {"total": 1, "passed": 1, "failed": 0}, "tasks": [{"output_dir": "out", "main_serial": "fake"}]}
     (tmp_path / "task_result.json").write_text(json.dumps(runner), encoding="utf-8")
     dataset = build_report_dataset(runner_output_dir=str(tmp_path), source="local")
     assert len(dataset.case_results) == 1
@@ -114,7 +114,7 @@ def dynamic_case_capture(request, case_artifacts, dynamic_case_result_reporter):
 
 
 def test_common_base_does_not_initialize_capture_without_use(tmp_path):
-    (tmp_path / "project.yaml").write_text("runtime:\n  resources_dir: .\n", encoding="utf-8")
+    (tmp_path / "project.yaml").write_text("{}\n", encoding="utf-8")
     (tmp_path / "conftest.py").write_text('pytest_plugins = ["exfw.pytest_framework.plugin"]\n', encoding="utf-8")
     (tmp_path / "test_base.py").write_text('''
 from exfw.pytest_framework import BaseTestCase
@@ -129,7 +129,7 @@ class TestPlain(BaseTestCase):
 
 
 def test_dynamic_case_injects_model_owned_shared_tracer(tmp_path):
-    (tmp_path / "project.yaml").write_text("runtime:\n  resources_dir: .\ntest_models:\n  dynamic_model:\n    upload:\n      enabled: false\n", encoding="utf-8")
+    (tmp_path / "project.yaml").write_text("test_models:\n  dynamic_model:\n    upload:\n      enabled: false\n", encoding="utf-8")
     (tmp_path / "conftest.py").write_text('''
 from types import SimpleNamespace
 import pytest

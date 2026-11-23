@@ -37,6 +37,7 @@ exfw.pytest_framework/
     rounds.py
     logging.py
     artifacts.py
+    ai.py
     steps.py
 
   hooks/
@@ -77,6 +78,7 @@ exfw.pytest_framework/
 | `rounds.py` | `current_round`。 |
 | `logging.py` | `test_logger`。 |
 | `artifacts.py` | `case_artifacts`。 |
+| `ai.py` | `device_agent_factory`，按本次会话、设备和用例管理 AI 执行产物，由测试模型传入驱动。 |
 | `steps.py` | 当前用例的通用 Step 记录器，将步骤写入 session 中的用例结果。 |
 
 ### `hooks/`
@@ -115,8 +117,7 @@ pytest_plugins = [
 |---|---|
 | `--project-config PATH` | 项目 YAML 路径；默认从 pytest 根目录向上查找 `project.yaml`。 |
 | `--testbed NAME` | 选择配置文件中的测试床。 |
-| `--device NAME` | 从测试床中选择指定设备；可重复传入。未指定时使用测试床全部设备。 |
-| `--output-dir PATH` | 直接运行时的输出父目录，默认为 `outputs`，实际写入其 `debug` 子目录。 |
+| `--output-dir PATH` | 结果根目录，默认为 `outputs`。选定测试床时，在该目录下按测试床名保存会话结果。 |
 | `--rounds COUNT` | 按测试套执行的轮数；未指定时不启用 round 调度。 |
 
 示例：
@@ -133,14 +134,11 @@ pytest test_models/dynamic_model/tests \
 
 ## 项目配置
 
-默认从 pytest 根目录向上查找 `project.yaml`，也可通过 `--project-config` 指定；`runtime.resources_dir` 必须指向已存在的目录。相对路径以配置文件所在目录为基准。
+默认从 pytest 根目录向上查找 `project.yaml`，也可通过 `--project-config` 指定。相对路径以配置文件所在目录为基准。
 
 示例：
 
 ```yaml
-runtime:
-  resources_dir: tests/dynamic/resources
-
 testbeds:
   lab_a:
     devices:
@@ -154,7 +152,6 @@ testbeds:
 
 | 字段 | 说明 |
 |---|---|
-| `runtime.resources_dir` | 已存在的资源目录。 |
 | `testbeds.<name>.devices` | 测试床设备列表。 |
 | `devices[].name` | 设备逻辑名称，例如 `main`。 |
 | `devices[].serial` | 设备序列号。 |
@@ -201,7 +198,6 @@ run_config.config_path
 run_config.testbed_name
 run_config.device_specs
 run_config.output_dir
-run_config.artifact_layout
 run_config.project_config
 ```
 
@@ -265,10 +261,10 @@ def test_manager(device_manager):
 
 ### `devices`
 
-连接当前 testbed 中选中的全部设备，返回：
+逐台尝试连接当前测试床配置的设备，返回按设备角色访问的映射。
 
 ```python
-dict[str, Any]
+Mapping[str, AdbDriver]
 ```
 
 示例：
@@ -279,7 +275,7 @@ def test_device(devices):
     main.home()
 ```
 
-注意：`devices` 是 session scope。只要用例请求该 fixture，就会连接设备。
+`devices` 在会话首次使用时完成连接。某台设备连接失败时会记录原因，其余设备继续初始化。访问连接失败的角色时会抛出 `DeviceUnavailableError`。
 
 ---
 
@@ -621,29 +617,20 @@ context.rounds
 ## 产物目录规则
 
 ```text
-artifacts/
-  session_result.json
-  round_001/                     # 使用 --rounds 时
-    TestClass_test_method/       # 截图、日志等原始产物
+outputs/
+  <测试床名>/
+    session_result.json
+    ai/
+      <case_id>.json            # 使用 AI 时生成，各轮共用
+    round_001/
+      <case_id>/                # 截图、日志等原始产物
 ```
 
-未启用 `--rounds` 时，用例目录直接位于 `artifacts/` 下。
+截图、日志等产物由实际写入方创建用例目录。未传 `--rounds` 时执行一次，用例产物仍归入 `round_001`。无设备会话直接使用结果根目录。同一测试床的调试目录可复用，历史产物会留在原位置。
 
 ### case id 规则
 
-如果 pytest nodeid 中包含测试类：
-
-```text
-TestClass::test_method -> TestClass_test_method
-```
-
-如果没有测试类：
-
-```text
-test_method -> test_method
-```
-
-文件名会经过安全化处理，避免非法路径字符。
+`case_id` 由用例名和完整 pytest nodeid 的短哈希组成，例如 `test_ai_27b121ec`。同名用例可通过哈希区分，文件名会经过安全化处理。
 
 ---
 

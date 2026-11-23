@@ -7,6 +7,7 @@ from typing import Any
 import cv2
 import pytest
 
+from exfw.aw.ai import DeviceAgent
 from exfw.aw.device import AdbDriver
 from exfw.aw.keyboard import Keyboard
 from exfw.pytest_framework import BaseTestCase, Step
@@ -29,12 +30,18 @@ class DynamicCase(BaseTestCase):
 
     # 固定使用主设备
     device: AdbDriver
+    _device_agent_factory: Callable[[AdbDriver], DeviceAgent]
 
     # 设备交互辅助能力
     keyboard_factory: Callable[[Any], Keyboard]
     popup_handler: DynamicPopupHandler
     page_waiter: PopupWaiter
     tracer: DynamicTraceCollector
+
+    @property
+    def ai(self) -> DeviceAgent:
+        """沿用已接入动作统计的主设备。"""
+        return self._device_agent_factory(self.device)
 
     @pytest.fixture(autouse=True)
     def _inject_dynamic_model_context(
@@ -45,6 +52,7 @@ class DynamicCase(BaseTestCase):
         dynamic_model_config: DynamicModelConfig,
         dynamic_capture_service,
         keyboard_factory: Callable[[Any], Keyboard],
+        device_agent_factory: Callable[[AdbDriver], DeviceAgent],
         dynamic_pre_case_recovery: None,
     ) -> Generator[None, None, None]:
         """注入动态模型测试专属上下文与能力。"""
@@ -80,9 +88,11 @@ class DynamicCase(BaseTestCase):
                 device=self.device, popup_handler=self.popup_handler
             )
 
+            self._device_agent_factory = device_agent_factory
             try:
                 yield
             finally:
+                del self._device_agent_factory
                 if getattr(request.node, "_dynamic_call_failed", False):
                     self.capture_failure_screenshot()
 

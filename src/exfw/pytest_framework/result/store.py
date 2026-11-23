@@ -1,10 +1,8 @@
 """单 session 结果存储，统一串行合并并原子写入，支持业务扩展先于 pytest report。"""
 from __future__ import annotations
 
-import json
 import threading
 import time
-import uuid
 from copy import deepcopy
 from dataclasses import asdict
 from pathlib import Path
@@ -12,18 +10,9 @@ from typing import Any
 
 import pytest
 
+from exfw.common.json_file import atomic_write_json
 from exfw.pytest_framework.core.runtime import EXFW_RUN_CONFIG_KEY
 from .models import CaseResult, RoundResult, SessionResult
-
-
-def atomic_write_json(path: Path, value: dict[str, Any]) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    temporary = path.with_name(f".{path.name}.{uuid.uuid4().hex}.tmp")
-    try:
-        temporary.write_text(json.dumps(value, ensure_ascii=False, indent=2), encoding="utf-8")
-        temporary.replace(path)
-    finally:
-        temporary.unlink(missing_ok=True)
 
 
 def _merge(target: dict, values: dict) -> None:
@@ -40,7 +29,7 @@ class SessionResultStore:
         self._lock = threading.RLock()
         self.data = SessionResult(
             testbed=run_config.testbed_name, config_path=str(run_config.config_path),
-            output_dir=str(run_config.output_dir), artifact_layout=run_config.artifact_layout,
+            output_dir=str(run_config.output_dir), artifact_layout="round",
             started_at=time.time(), devices=[asdict(device) for device in run_config.device_specs],
         )
 

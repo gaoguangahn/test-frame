@@ -32,9 +32,13 @@ class AdbFunctionMixin(AdbMixinBase):
             self.logger.warning(f"获取绝对时间戳失败: {e}")
             return 0.0
 
+    def dump_ui_hierarchy(self, *, compressed: bool = True) -> str:
+        """读取 Android UI 层级，保留节点之间的关系。"""
+        return self.device.dump_hierarchy(compressed=compressed)
+
     def get_page_elements(self, light: bool = False):
         """获取页面所有元素"""
-        current_page = self.device.dump_hierarchy(compressed=True)
+        current_page = self.dump_ui_hierarchy()
         if not current_page:
             return []
 

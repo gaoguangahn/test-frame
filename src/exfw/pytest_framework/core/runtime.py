@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Any
 
 import pytest
 
@@ -28,8 +28,6 @@ class RunConfig:
     testbed_name: str | None
     device_specs: tuple[DeviceSpec, ...]
     output_dir: Path
-    resources_dir: Path
-    artifact_layout: Literal["plain", "round"] = "plain"
     project_config: dict[str, Any] = field(default_factory=dict)
 
     @property

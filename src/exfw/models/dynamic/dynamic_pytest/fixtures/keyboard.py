@@ -1,3 +1,6 @@
+"""按用例目录定位动态模型的键盘资源，调用时创建助手。"""
+
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -6,19 +9,27 @@ from exfw.aw.device.adb.driver import AdbDriver
 from exfw.aw.keyboard import Keyboard
 
 
-@pytest.fixture(scope="session")
-def keyboard_factory(resources_dir: Path):
-    """
-    键盘助手工厂，支持多设备
-    resources_dir 由 EXFW 通用 pytest 插件提供，
-    并已完成配置读取、相对路径解析和目录校验。
-    """  # 用于存储已经初始化过的助手，避免同一个测试 Session 内重复初始化
-    instances: dict[str, Keyboard] = {}
+_KEYBOARD_INSTANCES = pytest.StashKey[dict[tuple[Path, str], Keyboard]]()
+
+
+@pytest.fixture(scope="module")
+def dynamic_keyboard_resources_dir(request: pytest.FixtureRequest) -> Path:
+    """默认取用例文件旁的 resources，测试套可以覆盖此 fixture。"""
+    return request.path.parent / "resources"
+
+
+@pytest.fixture(scope="module")
+def keyboard_factory(
+    request: pytest.FixtureRequest,
+    dynamic_keyboard_resources_dir: Path,
+) -> Callable[[AdbDriver], Keyboard]:
+    """同一会话内，按资源目录和设备复用键盘助手。"""
+    resources_dir = dynamic_keyboard_resources_dir.resolve()
+    instances = request.config.stash.setdefault(_KEYBOARD_INSTANCES, {})
 
     def get_agent(driver: AdbDriver) -> Keyboard:
-        serial = driver.serial
-
-        if serial not in instances:
+        key = (resources_dir, driver.serial)
+        if key not in instances:
             agent = Keyboard(
                 driver=driver,
                 resources_dir=resources_dir,
@@ -27,8 +38,8 @@ def keyboard_factory(resources_dir: Path):
             model_name = getattr(driver, "model", "Unknown_Model")
             agent.init_by_model(model_name)
 
-            instances[serial] = agent
+            instances[key] = agent
 
-        return instances[serial]
+        return instances[key]
 
     return get_agent

@@ -1,12 +1,42 @@
 from __future__ import annotations
 
-from collections.abc import Iterator
-from typing import Any
+import logging
+from collections.abc import Iterator, Mapping
+from dataclasses import dataclass
 
 import pytest
 
-from exfw.aw.device import DeviceManager, DeviceType
+from exfw.aw.device import AdbDriver, DeviceManager, DeviceType
+from exfw.aw.device.adb.exception import DeviceUnavailableError
 from exfw.pytest_framework.core.runtime import DeviceSpec
+
+
+@dataclass(frozen=True)
+class _ConnectionFailure:
+    message: str
+    cause: Exception
+
+
+class TestbedDevices(Mapping[str, AdbDriver]):
+    """按角色保留设备驱动或连接失败，访问失败的角色时抛出诊断。"""
+
+    def __init__(self, devices: dict[str, AdbDriver | _ConnectionFailure]):
+        self._devices = devices
+
+    def __getitem__(self, name: str) -> AdbDriver:
+        device = self._devices[name]
+        if isinstance(device, _ConnectionFailure):
+            raise DeviceUnavailableError(device.message) from device.cause
+        return device
+
+    def __iter__(self) -> Iterator[str]:
+        return iter(self._devices)
+
+    def __len__(self) -> int:
+        return len(self._devices)
+
+    def __contains__(self, name: object) -> bool:
+        return name in self._devices
 
 
 def _to_device_type(driver_name: str) -> DeviceType:
@@ -43,25 +73,23 @@ def device_manager() -> Iterator[DeviceManager]:
 def devices(
     device_manager: DeviceManager,
     device_specs: tuple[DeviceSpec, ...],
-) -> dict[str, Any]:
-    """
-    连接全部选中的设备，并按设备名称返回真实驱动对象。
+) -> TestbedDevices:
+    """逐台连接测试床设备，独立保存每台设备的连接结果。"""
+    logger = logging.getLogger("exfw.fixture.devices")
+    planned = [(spec, _to_device_type(spec.driver)) for spec in device_specs]
+    entries: dict[str, AdbDriver | _ConnectionFailure] = {}
 
-    例如：
-    {"main": AdbDriver(...), "assistant": AdbDriver(...)}
-    """
-    connected_devices: dict[str, Any] = {}
+    for spec, device_type in planned:
+        try:
+            entries[spec.name] = device_manager.connect(
+                name=spec.name,
+                serial=spec.serial,
+                device_type=device_type,
+                model=spec.model,
+            )
+        except (ConnectionError, DeviceUnavailableError) as error:
+            message = f"设备 {spec.name}（{spec.serial}）连接失败：{error}"
+            entries[spec.name] = _ConnectionFailure(message, error)
+            logger.warning("%s", message)
 
-    for spec in device_specs:
-        device_type = _to_device_type(spec.driver)
-
-        driver = device_manager.connect(
-            name=spec.name,
-            serial=spec.serial,
-            device_type=device_type,
-            model=spec.model,
-        )
-
-        connected_devices[spec.name] = driver
-
-    return connected_devices
+    return TestbedDevices(entries)

@@ -7,6 +7,8 @@ import re
 from typing import Any
 
 from exfw.project_config import load_project_config, resolve_project_path
+from exfw.pytest_framework.core.artifacts import build_session_output_dir
+from exfw.pytest_framework.core.config_loader import load_testbed_devices
 
 
 @dataclass(frozen=True)
@@ -112,51 +114,35 @@ def _load_runner_tasks(
         raise ValueError("配置中必须包含非空 testbeds 映射。")
 
     tasks: list[DynamicRunnerTask] = []
-    seen_output_names: set[str] = set()
+    seen_output_names = {"runner.log", "task_result.json", "execution_report.html"}
+    assigned_serials: dict[str, str] = {}
 
-    for testbed_name, testbed_config in testbeds.items():
+    for testbed_name in testbeds:
         if not isinstance(testbed_name, str) or not testbed_name:
             raise ValueError("testbeds 的 key 必须是非空字符串。")
 
-        main_serial = _get_main_serial(testbed_name, testbed_config)
+        output_dir = build_session_output_dir(runner_output_dir, testbed_name)
+        name_key = output_dir.name.casefold()
+        if name_key in seen_output_names:
+            raise ValueError(f"测试床输出目录名称冲突：{testbed_name}")
+        seen_output_names.add(name_key)
 
-        if main_serial in seen_output_names:
-            raise ValueError(
-                f"多个 testbed 使用相同 main serial，输出目录会冲突：serial={main_serial}"
-            )
-
-        seen_output_names.add(main_serial)
+        specs = load_testbed_devices(project_config, testbed_name)
+        main = next((spec for spec in specs if spec.name == "main"), None)
+        if main is None:
+            raise ValueError(f"动态模型 runner 要求测试床 {testbed_name} 必须包含 name=main 的设备。")
+        for spec in specs:
+            if spec.serial in assigned_serials:
+                raise ValueError(
+                    f"并行测试床 {assigned_serials[spec.serial]} 和 {testbed_name} 使用了同一设备：{spec.serial}"
+                )
+            assigned_serials[spec.serial] = testbed_name
         tasks.append(
             DynamicRunnerTask(
                 testbed_name=testbed_name,
-                main_serial=main_serial,
-                output_dir=runner_output_dir / main_serial,
+                main_serial=main.serial,
+                output_dir=output_dir,
             )
         )
 
     return tasks
-
-
-def _get_main_serial(testbed_name: str, testbed_config: Any) -> str:
-    if not isinstance(testbed_config, dict):
-        raise TypeError(f"测试床 {testbed_name} 必须是映射对象。")
-
-    devices = testbed_config.get("devices")
-
-    if not isinstance(devices, list) or not devices:
-        raise ValueError(f"测试床 {testbed_name} 必须包含非空 devices 列表。")
-
-    for index, device in enumerate(devices, start=1):
-        if not isinstance(device, dict):
-            raise TypeError(f"测试床 {testbed_name} 的第 {index} 个设备必须是映射对象。")
-
-        if device.get("name") != "main":
-            continue
-
-        serial = device.get("serial")
-        if not isinstance(serial, str) or not serial.strip():
-            raise ValueError(f"测试床 {testbed_name} 的 main 设备 serial 必须是非空字符串。")
-
-        return serial.strip()
-
-    raise ValueError(f"动态模型 runner 要求测试床 {testbed_name} 必须包含 name=main 的设备。")

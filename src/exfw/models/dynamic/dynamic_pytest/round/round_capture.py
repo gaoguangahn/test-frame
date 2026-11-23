@@ -84,7 +84,6 @@ class DynamicModelRoundCaptureTask:
         round_dir = build_run_artifact_dir(
             output_dir=context.run_config.output_dir,
             round_no=context.round_no,
-            use_round_dir=context.run_config.artifact_layout == "round",
         )
 
         return round_dir / "logs"

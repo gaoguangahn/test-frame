@@ -13,7 +13,7 @@ adb devices
 
 如果尚未安装 uv，或同步依赖时遇到网络问题，见文末的“uv 安装与环境排查”。
 
-业务用例由使用者维护；仓库主要提供 `src/` 下的能力。在用例目录的 `conftest.py` 中加载插件：
+业务用例由使用者维护，仓库主要提供 `src/` 下的能力。动态模型在用例目录的 `conftest.py` 中加载以下插件。
 
 ```python
 pytest_plugins = [
@@ -22,9 +22,35 @@ pytest_plugins = [
 ]
 ```
 
-参考根目录 `project.yaml` 配置 `runtime.resources_dir`、`testbeds` 和 `test_models.dynamic_model`。资源目录必须存在，设备序列号须与 ADB 一致；动态模型要求测试床包含名为 `main` 的设备。相对路径以配置文件所在目录为基准。runner 启用结果上传时，动态插件初始化会向结果服务申请任务 ID，需确保服务可连接；直接 pytest 调试默认不上报。服务地址见 `src/exfw/models/dynamic/server_config.py`。
+参考根目录 `project.yaml` 配置 `testbeds` 和 `test_models.dynamic_model`。设备序列号须与 ADB 一致，动态模型要求测试床包含名为 `main` 的设备。配置中的相对路径以配置文件所在目录为基准。runner 启用结果上传时，动态插件初始化会向结果服务申请任务 ID，需确保服务可连接。直接 pytest 调试默认不上报。服务地址见 `src/exfw/models/dynamic/server_config.py`。
 
-## 编写和运行用例
+## 通用设备用例
+
+`GenericCase` 提供 ADB 操作、可选的 `self.ai.act()` 和步骤记录。普通 pytest 结果写入 `session_result.json`，设备日志和 Trace 采集由动态模型负责。
+
+在通用用例目录的 `conftest.py` 中加载 `pytest_plugins = ["exfw.pytest_framework.plugin"]`。如果上层目录已加载通用插件，直接继承即可。通用用例放在只加载通用插件的目录，例如 `tests/generic/`。
+
+```python
+from exfw.models.generic import GenericCase
+
+
+class TestHome(GenericCase):
+    def test_return_home(self):
+        self.step("返回系统桌面")
+        self.device.home()
+```
+
+```bash
+uv run python -m pytest tests/generic --testbed lab_a
+```
+
+通过 `--testbed` 选择项目配置中的测试床。框架逐台尝试连接测试床内的设备。`self.device` 优先使用 `main`，单设备测试床直接使用唯一配置的设备。多设备用例通过 `self.devices[NAME]` 选择设备，访问连接失败的角色时会收到包含设备名、SN 和原因的错误。需要重复运行同一组用例时使用 `--rounds`。
+
+## 界面适配巡检
+
+`UiAdaptationCase` 按应用类型定义探索目标，每个用例巡检一个应用，自动保存页面截图和探索结果。入口和产物见 [界面适配巡检](src/exfw/models/ui_adaptation/README.md)。
+
+## 编写和运行动态模型用例
 
 ```python
 from exfw.models.dynamic import DynamicCase
@@ -41,9 +67,9 @@ class TestDemo(DynamicCase):
 uv run python -m pytest tests/debug/test_demo.py
 ```
 
-默认读取项目根目录的 `project.yaml`，输出到 `outputs/debug`。单个 testbed 自动选择；多个 testbed 时通过 `--testbed` 选择，`--device` 可重复指定以筛选设备。不指定 `--rounds` 时走普通 pytest 流程，只进行用例级采集和本地解析；使用 `--rounds 1` 可启用轮次级采集。直接调试默认不上传。
+默认读取项目根目录的 `project.yaml`，输出到 `outputs/<测试床名>`。配置一个测试床时自动选择，多个测试床通过 `--testbed` 选择。不传 `--rounds` 时，pytest 执行一遍，完成用例级采集和本地解析，产物仍归入 `round_001`。显式传 `--rounds` 才启用轮次级采集。直接调试默认不上传。
 
-可用 `--project-config other.yaml` 指定项目配置；`--output-dir results` 指定输出父目录，实际调试目录为 `results/debug`。该目录重复使用且不自动清理，旧原始产物可能影响解析，需要时请手动清理。用 `--collect-only -q` 可检查用例收集。
+可用 `--project-config other.yaml` 指定项目配置。传 `--output-dir results` 时，会话目录为 `results/<测试床名>`。同一测试床重复运行时复用该目录，需要隔离旧产物时可指定新的输出根目录。用 `--collect-only -q` 可检查用例收集。
 
 ## 批量运行和报告
 
@@ -54,7 +80,7 @@ uv run python -m exfw.models.dynamic.runner
 uv run python -m exfw.models.dynamic.report --task-dir outputs/debug_20261104_143025 --output outputs/debug_20261104_143025/report.xlsx --source local
 ```
 
-runner 每次在输出父目录下创建 `测试名_年月日_时分秒` 目录，并在终端打印路径；同名目录已存在时直接报错，避免覆盖。runner 为每个 testbed 启动 pytest 子进程，要求各主设备序列号不同。输出包括 `task_result.json`、每台设备的 `session_result.json`、`parsed_results.json` 和 `main_device_info.json`，以及各用例的截图、日志和 Trace 记录。报告命令可重复传入 `--serial` 筛选设备，或通过 `--round` 筛选轮次。
+runner 在配置的输出目录下创建 `测试名_年月日_时分秒` 批次目录，并在终端打印路径。目录同名时会报错以保留已有结果。每个测试床运行一个 pytest 子进程，并行测试床各自使用独立设备。批次目录下有 `task_result.json`，以及按测试床命名的子目录，包含 `session_result.json`、`parsed_results.json`、`main_device_info.json` 和各轮用例产物。报告命令可重复传入 `--serial` 筛选主设备，或通过 `--round` 筛选轮次。
 
 runner 结束时会在本次测试目录生成 `execution_report.html`，可离线查看设备、用例、失败详情及采集、解析、上传状态。需要在运行中或异常中断后更新页面时，可基于已落盘的数据重新生成：
 
@@ -96,15 +122,16 @@ uv run python -m exfw.models.dynamic.report --task-dir outputs/debug_20261104_14
 ## 代码结构
 
 - `src/exfw/pytest_framework`：通用 pytest 插件、fixture、步骤记录、结果及轮次调度，详见该目录 README。
+- `src/exfw/models/generic`：提供设备操作、AI 和步骤记录的通用用例基类。
 - `src/exfw/models/dynamic`：动态模型插件、用例基类、采集、解析、上报、runner 和报告。
 - `src/exfw/aw`：ADB 设备、日志、Trace、图像识别及键盘等基础能力。
 - `src/exfw/replay`：操作、检查点和回放恢复引擎。
 - `src/exfw/common`：HTTP 和模型客户端等公共能力。
 
-键盘识别资源位于 `<resources_dir>/keyboard/<device.model>/`，包括字母和数字页的整屏截图 `letter.png`、`digit.png`；识别后的坐标缓存为 `layout.json`，可人工修正。设备型号优先使用配置值，否则通过 ADB 查询，失败时使用序列号。
+需要模拟键盘点击时，动态模型在调用 `self.keyboard_factory(self.device)` 时初始化键盘助手，默认从用例文件旁的 `resources/keyboard/<device.model>/` 读取 `letter.png`、`digit.png` 或已有的键位坐标 `layout.json`。资源放在其他位置时，可在该测试套的 `conftest.py` 中覆盖 `dynamic_keyboard_resources_dir` fixture（`scope="module"`），返回资源根目录的 `Path`。
 ## 运行日志
 
-批量 runner 在输出根目录写入 `runner.log`；每个以主设备 SN 命名的子任务目录包含 `execution.log` 和 `pytest-output.log`。交互式终端按设备刷新用例进度、当前用例和失败数；不支持刷新时逐行输出。全部设备结束后按设备汇总用例结果及失败清单，任务异常时显示 pytest 输出路径。`execution.log` 包含框架和用例的详细日志；`pytest-output.log` 保存子进程合并后的 stdout/stderr 和 pytest 终端报告。最终测试结果保存在 `session_result.json`。
+批量 runner 在批次目录写入 `runner.log`。每个测试床的子目录包含 `execution.log` 和 `pytest-output.log`。交互式终端按主设备刷新用例进度、当前用例和失败数，非交互式终端逐行输出。全部任务结束后汇总用例结果及失败清单。任务异常时会显示 pytest 输出路径。`execution.log` 包含框架和用例的详细日志，`pytest-output.log` 保存子进程合并后的 stdout/stderr 和 pytest 终端报告。会话结果保存在 `session_result.json`。
 
 直接执行 pytest 时，终端默认保留 pytest 原生输出，`execution.log` 保存框架运行日志；需要在终端实时查看框架日志时可加 `--exfw-console-log`。`pytest-output.log` 保存 pytest 终端报告。直接运行时，`-s` 下用例或第三方库直接写入 stdout/stderr 的内容不保证进入该文件；默认捕获下失败报告中展示的捕获内容会随报告保存。日志文件每次运行覆盖，请为需要保留的运行指定不同输出目录。
 

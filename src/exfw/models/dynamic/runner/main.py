@@ -114,7 +114,7 @@ def run_tasks(*, runner_config: DynamicRunnerConfig, tasks: list[DynamicRunnerTa
             progress_path = Path(progress_handle.name)
             progress_handle.close()
             env = os.environ.copy()
-            env.update(EXFW_RUNNER_MODE="1", EXFW_SESSION_OUTPUT=str(task.output_dir), EXFW_PROGRESS_FILE=str(progress_path), PYTHONUNBUFFERED="1", PYTHONIOENCODING="utf-8")
+            env.update(EXFW_RUNNER_MODE="1", EXFW_PROGRESS_FILE=str(progress_path), PYTHONUNBUFFERED="1", PYTHONIOENCODING="utf-8")
             started_at = time.time()
             try:
                 process = subprocess.Popen(command, cwd=str(runner_config.project_root), stdout=output, stderr=subprocess.STDOUT, env=env)
@@ -215,6 +215,8 @@ def build_pytest_command(
         str(runner_config.config_path),
         "--testbed",
         task.testbed_name,
+        "--output-dir",
+        str(runner_config.output_dir),
     ]
 
     if runner_config.rounds is not None:
