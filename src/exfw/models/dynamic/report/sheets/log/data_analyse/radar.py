@@ -183,16 +183,12 @@ def radar_summary(radar_log_list: list) -> tuple:
                 for i, c in enumerate(counts):
                     record[f"Count {i}"] = c
 
-                # 将数据加入总表
+                # 明细页和对应的分类整理页共用同一条记录
                 all_records.append(record)
-                # 如果指定了分类列表，直接加入，省去后续的 if 判断
-                if target_list is not None:
-                    target_list.append(record)
+                target_list.append(record)
 
-        # 分别提取三个指标的数据
         _extract_and_flatten("parse_fluency_fling_jank", fluency_datas)
         _extract_and_flatten("parse_animation_jank", animation_datas)
-        _extract_and_flatten("parse_fling_jank", None)  # fling 数据只进 all_records
 
     # ===== 2. 进一步筛选特定类型的动画数据 =====
     app_animation_datas = [
