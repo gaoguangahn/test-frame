@@ -2,19 +2,19 @@
 
 `self.ai.act("打开百度，搜索手机")` 完成明确的操作目标，未完成时抛出 `AgentError`。`self.ai.explore("遍历当前应用的一级导航")` 从当前页面探索一个目标，返回完成或受阻情况和交接摘要。
 
-两种入口共用 `DeviceTools` 和现有 `AdbDriver`。优先使用最新观察中的控件，控件不足时视觉模型可以按需请求截图。`act` 和 `explore` 均由每个目标的轮数和超时控制执行。模型预览长边最多 768 像素，坐标操作引用最新截图。传入 `on_observation` 可留存长边最多 1440 像素的 JPEG，留图与模型是否支持图片独立。配置见 [Agent 循环与模型配置](../../agent/README.md)。
+两种入口共用 `DeviceTools` 和现有 `AdbDriver`。优先使用最新观察中的控件，控件不足时视觉模型可以按需请求截图。`act` 和 `explore` 均由每个目标的轮数和超时控制执行。模型预览长边最多 768 像素，坐标操作引用最新截图。传入 `on_observation` 可留存长边最多 1440 像素的 JPEG，留图与模型是否支持图片独立。配置见 [设备 AI 配置](configuration.md)。
 
 ## 查看模型操作
 
 页面加载或转场时，两种入口的模型都可以调用 `wait`。默认等 2 秒，可指定 1～5 秒，等待结束后返回一次新观察。`observe` 适合立即刷新页面。
 
-`act` 和 `explore` 的模型调用都使用 `exfw.agent.loop` 的 DEBUG 日志。在测试床目录的 `execution.log` 里可按步骤查看工具名和参数。模型返回公开文本 `content` 时，同一步会多一行“模型说明”。文本输入工具的 `text` 参数只记录字符数。
+`act` 和 `explore` 的模型调用都使用 `exfw.aw.ai.runtime.loop` 的 DEBUG 日志。在测试床目录的 `execution.log` 里可按步骤查看工具名和参数。模型返回公开文本 `content` 时，同一步会多一行“模型说明”。文本输入工具的 `text` 参数只记录字符数。
 
-直接运行 pytest 时，加 `--exfw-console-log` 即可在当前终端实时查看 DEBUG 及以上的框架日志，包括 AI 工具调用和模型说明。某次运行要关闭 AI 步骤日志，可以加 `--log-disable=exfw.agent.loop`。
+直接运行 pytest 时，加 `--exfw-console-log` 即可在当前终端实时查看 DEBUG 及以上的框架日志，包括 AI 工具调用和模型说明。某次运行要关闭 AI 步骤日志，可以加 `--log-disable=exfw.aw.ai.runtime.loop`。
 
 ## act 回放
 
-在 `agent_model.ini` 中可按需开启动作回放，默认关闭。
+在 `ai.ini` 中可按需开启动作回放，默认关闭。
 
 ```ini
 [cache]

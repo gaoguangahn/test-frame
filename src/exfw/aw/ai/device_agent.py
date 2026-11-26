@@ -4,13 +4,13 @@ from __future__ import annotations
 
 import logging
 
-from exfw.agent import AgentResult
 from exfw.aw.device import AdbDriver
 
 from .act.execute import ActExecutor, ActResult
 from .act.store import CaseActStore
 from .device_tools import ObservationCallback
 from .explore import explore
+from .runtime import AgentResult
 
 
 class DeviceAgent:
@@ -37,11 +37,12 @@ class DeviceAgent:
         model: str | None = None,
         context: dict | None = None,
         on_observation: ObservationCallback | None = None,
+        observation_labels: dict[str, str] | None = None,
         max_turns: int = 25,
         timeout: float = 90,
     ) -> AgentResult:
         """探索一个目标。提供观察回调时，每次观察都附带归档用的 JPEG 截图。"""
         return explore(
             self.device, goal, model=model, context=context, on_observation=on_observation,
-            max_turns=max_turns, timeout=timeout,
+            max_turns=max_turns, timeout=timeout, observation_labels=observation_labels,
         )

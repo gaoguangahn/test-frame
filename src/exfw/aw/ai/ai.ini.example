@@ -1,4 +1,8 @@
-# 复制为同目录的 agent_model.ini，在副本中填写 API Key。
+# 复制为同目录的 ai.ini，在副本中填写 API Key。
+[execution]
+# act 与 explore 每执行多少轮设备工具后压缩历史。0 表示关闭。
+summary_interval = 8
+
 [models]
 default = deepseek-flash
 

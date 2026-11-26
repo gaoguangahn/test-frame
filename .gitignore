@@ -47,6 +47,7 @@ htmlcov/
 .env.*
 *.local
 /src/exfw/agent/agent_model.ini
+/src/exfw/aw/ai/ai.ini
 /src/exfw/models/ui_adaptation/review/review_model.ini
 
 # Runtime logs
@@ -56,6 +57,7 @@ htmlcov/
 outputs/
 output/
 artifacts/
+!/src/exfw/models/ui_adaptation/artifacts/
 reports/
 tmp/
 temp/

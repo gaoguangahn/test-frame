@@ -1,26 +1,24 @@
 # Android 界面适配巡检
 
-在巡检用例目录的 `conftest.py` 加载以下插件，并准备 AI 模型配置。同类应用可以共用类上的 `inspection_goals`，每个测试方法指定一个应用。[AI 模型配置](../../agent/README.md)
+在巡检用例目录的 `conftest.py` 加载以下插件，并准备 AI 模型配置。同类应用可以共用类上的 `inspection_goals`，每个测试方法指定一个应用。[AI 模型配置](../../aw/ai/configuration.md)
 
 ```python
-pytest_plugins = ["exfw.pytest_framework.plugin", "exfw.models.ui_adaptation.plugin"]
+pytest_plugins = ["exfw.pytest_framework.plugin"]
 ```
 
 ```python
 from exfw.models.ui_adaptation import UiAdaptationCase
 
 
-class TestNews(UiAdaptationCase):
+class TestVideo(UiAdaptationCase):
     inspection_goals = (
-        "遍历各一级导航，每页最多看 5 个二级标签，含默认标签。",
-        "任选一种登录方式，看到登录表单即可，已登录则跳过。",
-        "打开一篇帖子，查看详情、评论输入框和分享面板。",
+        "巡检短视频播放和互动，完成一次评论。",
     )
 
-    def test_toutiao(self):
+    def test_douyin(self):
         self.inspect_app(
-            "com.ss.android.article.news",
-            notes="一级导航在首页底部，二级标签通常在页面顶部。",
+            "com.ss.android.ugc.aweme",
+            notes="评论只走到输入法弹出，不发送评论。",
         )
 ```
 
@@ -28,46 +26,24 @@ class TestNews(UiAdaptationCase):
 uv run python -m pytest tests/ui_adaptation --testbed lab_a
 ```
 
-巡检启动一次应用，按顺序从当前页面探索各目标。每个目标有独立的模型调用次数和时间预算，收到应用说明、此前目标的摘要以及最新界面。目标受阻时记录原因并继续，应用启动失败或无法开始下一次观察时按用例异常处理。目标状态表示探索完成情况，可结合截图判断布局。
+巡检启动一次应用，按顺序从当前页面探索各目标。当前目标决定遍历范围，页面规则在进入目标范围内的页面时触发。已确认的页面和操作可跨目标复用。命中明确的跳过条件时结束当前目标。应用启动失败或无法取得初始观察时按用例异常处理。
 
-`inspection_goals` 用自然语言描述要做的事，根据需要补充抽样数量、必看的状态和结束条件。探索提示词负责引导模型根据观察选择入口、顺序和工具参数，并处理加载、弹窗和收尾。`notes` 提供单个应用特有的入口、名称等线索。
+同一事项的操作要求按 **App 补充规则（`notes`）→ 当前 goal → 默认巡检规则** 的优先级处理。上例中，评论到输入法弹出即结束。视频支持点赞和分享时，仍各做一次，分享只选一个目的地。
 
-用例目录 `<输出目录>/<测试床>/round_001/<case_id>/` 内的 `exploration.json` 按目标保存状态、摘要、工具执行记录和观察。初始页面和后续观察会自动留图，索引中的相对路径指向 `screens/goal_001/obs_1.jpg` 等截图。归档使用质量 90 的 JPEG，长边最多 1440 像素，`screen_size` 记录设备原始尺寸。重复使用同一个输出目录时，以最新的 `exploration.json` 为截图索引。
+`exploration/runner.py` 串联目标并组装每次探索的任务。跨 App 共用的抽样要求维护在 [默认巡检规则](exploration/rules.md)。`inspection_goals` 描述本次范围和具体要求，`notes` 补充该 App 的操作约束和入口线索。截图索引、归档和去重由 `artifacts/` 负责。
 
-## 截图审核
+达到设备 AI 配置的摘要间隔时（默认 8 轮工具调用），模型用几句话合并已观察的界面、操作结果和受阻原因。段内请求只追加消息，下一段从原目标、巡检规则、累计摘要和最新一次工具观察继续。摘要调用计入本目标的轮数和超时预算，最后一次调用留给探索。每次摘要及其 token 用量在 `exploration.json` 对应目标的 `turns` 中标为 `kind: summary`。
 
-启动巡检时加 `--ui-review`，本次运行的巡检用例都会开启在线审核。默认关闭，也可以给单条用例的 `inspect_app` 传 `review=True`。
+模型调用 `finish` 时直接交接其摘要。框架强制停止探索时，额外请求一次交接摘要，给模型请求单独设置 15 秒超时。该请求在 `turns` 中标为 `kind: final_summary`。若摘要请求失败，交接已有的累计摘要和后续工具记录。目标的停止原因记录在 `stop_reason`，交给后续目标的是覆盖记录。
 
-在线审核和单独抽查共用截图审核配置。首次使用时，将 [review_model.ini.example](review/review_model.ini.example) 复制为同目录的 `review_model.ini`，在副本中填写 `api_key`。可选的 `extra_body` 用于传入服务商请求参数。更改 `[models]` 下的 `default` 可切换到其他支持图片输入的模型。
+用例目录 `<输出目录>/<测试床>/round_001/<case_id>/` 内的 `exploration.json` 按目标保存状态、摘要、工具执行记录和观察。初始页面和后续观察自动采集截图，在本轮用例目录暂存。模型通过下一次工具调用的 `observation_label` 标记最新观察，结束时可通过 `finish` 标记最后一张。
 
-```bash
-uv run python -m pytest tests/ui_adaptation --testbed lab_a --ui-review
-```
+用例结束时，有效图移入 `screens/`，无效图和重复图移入 `invalid_screens/`，两个目录各自连续编号。每条观察的 `screenshot` 指向实际图片，`model_label` 记录模型判定，`screenshot_status` 和 `screenshot_reason` 记录最终归档结果。自动判重的 `duplicate_of` 指向代表图。截图失败记为 `screenshot_error`。
 
-每个用例有一个后台审核线程，按归档顺序处理截图。每张图与同一目标内此前所有送审代表图比较控件。包名、Activity 和屏幕尺寸一致，且控件交集占并集的比例超过 94% 时跳过审核，只记录截图路径和 `duplicate_of`。每组重复图的审核结论记在代表图上。没有匹配项或缺少控件数据时，单独发起一次模型请求。
+同一目标内，模型标记无效的截图直接移入无效目录，完全相同的图片只保留一张有效代表图。模型标记有效时，保留控件相似但画面不同的截图。模型标记不确定或缺少标记时，沿用控件去重。包名、Activity 和屏幕尺寸一致，且控件交集占并集的比例超过 94% 时判为重复。比较使用最多 40 个控件的摘要，忽略临时编号与控件顺序。
 
-对比使用截图索引里的 `controls` 摘要，包含最多 40 个控件的类型、标签、状态等信息，忽略临时编号与控件顺序。
+归档使用质量 90 的 JPEG，长边最多 1440 像素，`screen_size` 记录设备原始尺寸。`controls_changed` 表示同一目标内与上一张成功采集的截图相比控件摘要是否有变化。首张图或任一控件树不可用时为 `null`。重复使用同一个输出目录时，`screens/` 顶层的编号图对应本次运行，旧版的 `goal_*` 子目录可用于回查历史截图。
 
-每张截图都归档。`exploration.json` 的 `controls_changed` 表示同一目标内与上一张归档截图相比控件摘要是否有变化。首张图或任一控件树不可用时为 `null`。用例返回前等待队列处理完。
+## 事后截图审核
 
-送审图片长边最多 1440 像素，符合尺寸的归档 JPEG 直接发送。结果逐张写入用例目录的 `visual_review.json`，`image` 是相对截图路径。`verdict` 使用 `issue`（明确异常）、`suspected`（疑似异常）和 `ok`（未发现异常），前两类带中文 `reason`。审核失败的条目带 `error`，可选图重审。[审核规则](review/rules.md)
-
-### 事后审核
-
-测试结束后，可传入任务、测试床、轮次或单个用例目录。命令按各用例的 `exploration.json` 读取截图，共用在线审核的控件摘要去重规则，在对应的用例目录生成同格式的 `visual_review.json`。终端会打印当前用例、截图进度和重复跳过数量。默认跳过已有报告的用例，加 `--overwrite` 可重审。
-
-也可以直接修改 `review/task.py` 顶部的 `REVIEW_PATHS`。填一个任务目录就生成报告，填一张或多张图片就逐张审核并在终端打印 JSON。此时运行命令无需附带路径，整任务重审可设置 `OVERWRITE = True`。
-
-```bash
-uv run python -m exfw.models.ui_adaptation.review.task
-```
-
-Python 中可以用 `review_task(task_dir)` 返回本次生成的报告路径。单独抽查几张图时可调用 `review_images()`，按输入顺序返回审核结果。
-
-```python
-from exfw.models.ui_adaptation.review import review_images
-from exfw.models.ui_adaptation.review.task import review_task
-
-reports = review_task("outputs/lab_a")
-results = review_images(["screens/goal_001/obs_1.jpg", "screens/goal_002/obs_3.jpg"])
-```
+将用例的 `screens/` 文件夹交给支持读图和写文件的 Agent，并指定本项目的 [截图审核 Skill](review/SKILL.md)。例如：“按 `src/exfw/models/ui_adaptation/review/SKILL.md` 审核这个 `screens/` 文件夹。” Agent 逐图选择适用场景，结合通用规则判定，默认在图片目录生成 `issues.json`。报告收录明确异常图片的相对路径和中文原因。

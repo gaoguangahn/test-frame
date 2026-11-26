@@ -7,9 +7,9 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass
 
-from exfw.agent import AgentError, Tool, ToolResult
 from exfw.aw.device import AdbDriver
 
+from .runtime import AgentError, Tool, ToolResult
 from .observation import (
     MAX_CONTROLS,
     Control,
@@ -50,7 +50,7 @@ ObservationCallback = Callable[[Screen, bytes | None, str | None], None]
 
 
 class DeviceTools:
-    def __init__(self, device: AdbDriver, *, vision: bool,
+    def __init__(self, device: AdbDriver, *, vision: bool = False,
                  on_action: Callable[[DeviceAction], None] | None = None,
                  on_observation: ObservationCallback | None = None):
         self.device = device

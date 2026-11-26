@@ -42,8 +42,8 @@ weditor = { PYTHONUTF8 = "1" }
 
 [tool.uv.build-backend]
 module-name = "exfw"
-source-exclude = ["src/exfw/agent/agent_model.ini", "src/exfw/models/ui_adaptation/review/review_model.ini"]
-wheel-exclude = ["**/agent_model.ini", "**/review_model.ini"]
+source-exclude = ["src/exfw/aw/ai/ai.ini", "src/exfw/agent/agent_model.ini", "src/exfw/models/ui_adaptation/review/review_model.ini"]
+wheel-exclude = ["**/ai.ini", "**/agent_model.ini", "**/review_model.ini"]
 
 [tool.uv.sources]
 metric-parser = { path = "vendor/metric_parser-2.0.8-py3-none-any.whl" }

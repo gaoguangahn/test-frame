@@ -8,11 +8,12 @@ import time
 from dataclasses import asdict, dataclass
 from typing import Any
 
-from exfw.agent import AgentError, AgentLoop, AgentResult
-from exfw.agent.model import AgentSettings, ChatModel, ModelConfig
 from exfw.aw.device import AdbDriver
 
 from ..device_tools import DeviceTools
+from ..live import LiveSession
+from ..runtime import AgentError, AgentResult
+from ..settings import AgentSettings
 from .replay import Recorder, Recording, ReplayOutcome, replay
 from .store import CaseActStore, act_key
 
@@ -26,6 +27,11 @@ _PROMPT = """你是手机测试用例中的操作助手，负责完成当前任�
 收到回放交接时，从当前页面继续。已执行表示动作发给了设备，结合当前观察确认效果后再决定后续操作。
 通过最新可见证据确认目标已经达到后调用 finish，summary 写明证据。无法确认或继续时报告受阻原因。
 """
+
+_SUMMARY_PROMPT = (
+    "用几句话合并此前进度和本段操作，按原指令记录已完成的步骤、实际次数和确认结果。"
+    "单独说明已执行但尚未确认结果的动作及受阻原因，省略下一步计划。直接给出摘要。"
+)
 
 
 @dataclass(frozen=True)
@@ -63,6 +69,7 @@ class ActExecutor:
         started = time.monotonic()
         deadline = started + timeout
         initial = None
+        live = None
         configured_name = model
         original_error = None
         outcome = None
@@ -70,11 +77,7 @@ class ActExecutor:
         recorder = None
         try:
             settings = AgentSettings.load()
-            try:
-                cache_enabled = settings.config.getboolean("cache", "enabled", fallback=False)
-            except ValueError:
-                raise AgentError(f"AI 配置无效，请检查 {settings.path} 的 cache.enabled") from None
-            if cache_enabled and self.store is not None:
+            if settings.cache_enabled and self.store is not None:
                 recorder = Recorder(instruction)
             tools = DeviceTools(self.device, vision=False, on_action=recorder.record if recorder else None)
             if recorder is not None and self.store is not None:
@@ -96,24 +99,15 @@ class ActExecutor:
             elif time.monotonic() >= deadline:
                 result = AgentResult("blocked", "AI 任务超时", [], 0.0)
             else:
-                config = ModelConfig.load(model, settings=settings)
-                configured_name = config.name
-                tools.vision = config.supports_vision
-                live_observation = tools.observe()
-                if initial is None:
-                    initial = live_observation
-                remaining = deadline - time.monotonic()
-                if remaining <= 0:
-                    raise AgentError("AI 任务超时")
+                live = LiveSession(settings, model)
+                configured_name = live.config.name
                 context = None
                 if outcome is not None and outcome.steps:
                     context = {"回放交接（本次实际执行记录）": asdict(outcome)}
-                with ChatModel(config) as client:
-                    result = AgentLoop(client, _PROMPT, tools.definitions()).run(
-                        instruction, live_observation, max_turns=max_turns, timeout=remaining,
-                        context=context,
-                        finish_tool=recorder.finish_tool(tools) if recorder else None,
-                    )
+                result = live.run(
+                    goal, tools, prompt=_PROMPT, summary_prompt=_SUMMARY_PROMPT, context=context,
+                    deadline=deadline, max_turns=max_turns, finish_tool=recorder.finish_tool(tools) if recorder else None,
+                )
         except AgentError as exc:
             original_error = exc
             result = AgentResult("blocked", str(exc), [], 0.0)
@@ -124,6 +118,8 @@ class ActExecutor:
         result = ActResult(result.status, result.summary, result.turns,
                            time.monotonic() - started, replay_details)
         if self.store is not None:
+            if initial is None and live is not None:
+                initial = live.initial
             reason = outcome.reason if outcome is not None else None
             execution = asdict(result) | {"model": configured_name}
             if reason == "hit":

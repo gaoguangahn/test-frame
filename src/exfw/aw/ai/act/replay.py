@@ -6,7 +6,7 @@ import time
 from collections.abc import Iterator
 from dataclasses import asdict, dataclass, field, replace
 
-from exfw.agent import Tool, ToolResult
+from ..runtime import Tool, ToolResult
 
 from ..device_tools import TARGET_CAPABILITIES, DeviceAction, DeviceTools, TargetUnavailable
 from ..observation import MAX_CONTROLS, MAX_PAGE_TEXT, Control, Screen

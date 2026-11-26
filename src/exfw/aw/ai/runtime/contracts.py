@@ -66,6 +66,13 @@ class ModelTurn:
     message: dict[str, Any]
     usage: dict[str, int] = field(default_factory=dict)
 
+    @property
+    def text(self) -> str:
+        content = self.message.get("content")
+        if isinstance(content, list):
+            return "\n".join(part["text"] for part in content if part.get("type") == "text").strip()
+        return (content or "").strip()
+
 
 @dataclass(frozen=True)
 class AgentResult:
@@ -73,4 +80,5 @@ class AgentResult:
     summary: str
     turns: list[dict[str, Any]]
     duration_s: float
+    stop_reason: str | None = field(default=None, kw_only=True)
 
