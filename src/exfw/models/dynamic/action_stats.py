@@ -16,6 +16,8 @@ _TRACKED_ACTION_METHODS = {
     "long_click",
     "swipe",
     "home",
+    "home_slide",
+    "home_search_slide",
     "open_control",
     "open_notification",
 }
@@ -111,7 +113,7 @@ def instrument_device_actions(
 
 
 def _get_action_count(method_name: str, kwargs: dict[str, Any]) -> int:
-    if method_name != "swipe":
+    if method_name not in {"swipe", "home_slide"}:
         return 1
 
     times = kwargs.get("times", 1)

@@ -1,6 +1,8 @@
+import logging
 import os
 import re
-import time
+
+logger = logging.getLogger(__name__)
 
 
 def split_jlog_by_keywords(src_path: str) -> None:
@@ -69,8 +71,8 @@ def split_jlog_by_keywords(src_path: str) -> None:
                             f.write(line)
                         break
 
-    except Exception as e:
-        print(f"{time.strftime('%Y:%m:%d %H:%M:%S')} - jlog 拆分失败: {e}")
+    except Exception:
+        logger.exception("拆分 jlog 失败，path=%s", src_path)
     finally:
         for f in file_handles.values():
             try:

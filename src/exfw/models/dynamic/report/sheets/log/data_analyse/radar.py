@@ -1,5 +1,6 @@
 from collections import defaultdict
-from exfw.models.dynamic.report.bd_jank.selection import is_start_exit_animation
+from collections.abc import Iterable
+from itertools import zip_longest
 
 
 def normalize_activity_string(activity_name_raw: str) -> str:
@@ -86,21 +87,11 @@ def process_segment_data(
     return list(segment_dict.values()), segment_names
 
 
-def sum_counts(filtered_datas: list) -> list:
-    """统计所有数据的 Counts 总和"""
-    if not filtered_datas:
-        return []
-
-    # 增加默认值 0，防止 max() 传入空序列报错
-    counts_len = max((len(d.get("Counts") or []) for d in filtered_datas), default=0)
-    if counts_len == 0:
-        return []
-
-    total = [0] * counts_len
-    for data in filtered_datas:
-        for i, c in enumerate(data.get("Counts") or []):
-            if i < counts_len:
-                total[i] += c
+def sum_counts(bucket_counts: Iterable[list[int]]) -> list[int]:
+    """按档位累加 BD 次数。"""
+    total = []
+    for counts in bucket_counts:
+        total = [left + right for left, right in zip_longest(total, counts, fillvalue=0)]
     return total
 
 
@@ -120,8 +111,10 @@ def process_all_radar_data(radar_log_list: list):
         },
         "summary_data": {
             "total_bd_time": summary_data.get("total_time", 0),
-            "bd_animator_counts": summary_data.get("animator_counts", []),
-            "bd_fluency_counts": summary_data.get("fluency_counts", []),
+            "bd_animation": summary_data.get("bd_animation", {}),
+            "bd_fluency": {
+                "duration_bucket_counts": summary_data.get("fluency_counts", []),
+            },
         },
     }
 
@@ -190,21 +183,27 @@ def radar_summary(radar_log_list: list) -> tuple:
         _extract_and_flatten("parse_fluency_fling_jank", fluency_datas)
         _extract_and_flatten("parse_animation_jank", animation_datas)
 
-    # ===== 2. 进一步筛选特定类型的动画数据 =====
-    app_animation_datas = [
-        r
-        for r in animation_datas
-        if is_start_exit_animation(r)
-    ]
+    # 按 BD 原始 Type 汇总，报告场景需要的合并留给第 0 页。
+    counts_by_type = defaultdict(list)
+    for record in animation_datas:
+        if kind := record.get("Type"):
+            counts_by_type[kind].append(record.get("Counts") or [])
+
+    bd_animation = {}
+    for kind, bucket_counts in counts_by_type.items():
+        counts = sum_counts(bucket_counts)
+        bd_animation[kind] = {
+            "duration_bucket_counts": counts,
+            "total_animations": sum(counts),
+        }
 
     # ===== 3. 统计 =====
     fluency_result, fluency_marks = process_segment_data(fluency_datas)
-    fluency_counts = sum_counts(fluency_datas)
+    fluency_counts = sum_counts(record.get("Counts") or [] for record in fluency_datas)
 
     animation_result, animation_marks = process_segment_data(
         animation_datas, group_by_type=True
     )
-    animator_counts = sum_counts(app_animation_datas)
 
     # ===== 4. 组装安全的字典返回 =====
     summary_data = {
@@ -216,7 +215,7 @@ def radar_summary(radar_log_list: list) -> tuple:
         "fluency_counts": fluency_counts,
         "animation_result": animation_result,
         "animation_marks": animation_marks,
-        "animator_counts": animator_counts,
+        "bd_animation": bd_animation,
     }
 
     return all_records, summary_data

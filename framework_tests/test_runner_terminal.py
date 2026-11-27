@@ -4,6 +4,7 @@ import json
 import os
 import subprocess
 import sys
+from datetime import datetime
 from types import SimpleNamespace
 
 from exfw.models.dynamic.runner.terminal import DeviceProgress, Terminal
@@ -106,25 +107,52 @@ testbeds:
     assert all(item['exit_code'] == 1 for item in results)
     assert all(terminal.states[s].failed == 2 for s in ('A', 'B'))
     assert terminal.stream.getvalue().count('第 2 轮') == 2
-    assert all((out / s / 'pytest-output.log').is_file() for s in ('A', 'B'))
+    for serial in ("A", "B"):
+        logs = list((out / serial).glob("*.log"))
+        assert [log.name for log in logs] == ["execution.log"]
+        contents = logs[0].read_text(encoding="utf-8")
+        assert contents.count("用例失败，阶段=call") == 2
+        assert contents.count("开始用例 test_case.py::test_bad") == 2
+        assert "Round 001/002 开始" in contents and "Round 002/002 结束" in contents
+        case_line = next(line for line in contents.splitlines() if "开始用例 test_case.py::test_bad" in line)
+        timestamp, level, _, message = case_line.split(" | ", 3)
+        datetime.strptime(timestamp, "%Y-%m-%d %H:%M:%S")
+        assert level.strip() == "INFO" and message == "开始用例 test_case.py::test_bad"
+        assert "AssertionError" in contents
+        assert str(logs[0]) in terminal.stream.getvalue()
 
 
 def test_direct_pytest_keeps_native_output_and_optional_console_log(tmp_path):
     (tmp_path / "project.yaml").write_text("runtime:\n  resources_dir: .\n", encoding="utf-8")
     (tmp_path / "conftest.py").write_text('pytest_plugins = ["exfw.pytest_framework.plugin"]\n', encoding="utf-8")
-    (tmp_path / "test_case.py").write_text('def test_bad(test_logger):\n    test_logger.warning("CASE_" + "DEBUG_MARKER")\n    assert False\n', encoding="utf-8")
+    (tmp_path / "test_case.py").write_text('''
+import logging
+
+def test_bad(test_logger, caplog):
+    with caplog.at_level(logging.DEBUG):
+        test_logger.debug("CASE_" + "DEBUG_MARKER")
+        logging.getLogger(__name__).info("MODULE_" + "INFO_MARKER")
+    assert "CASE_DEBUG_MARKER" in caplog.text
+    print("CASE_" + "PRINT_MARKER")
+    assert False
+''', encoding="utf-8")
     base = [sys.executable, "-m", "pytest", str(tmp_path / "test_case.py"), "-q", "-p", "no:cacheprovider", "--project-config", str(tmp_path / "project.yaml")]
     env = dict(os.environ)
     env.pop("EXFW_RUNNER_MODE", None)
     env.pop("EXFW_PROGRESS_FILE", None)
     normal = subprocess.run(base + ["--output-dir", str(tmp_path / "normal")], cwd=tmp_path, env=env, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30)
     assert normal.returncode == 1 and "AssertionError" in normal.stdout
-    assert "| WARNING  |" not in normal.stdout + normal.stderr
-    assert "CASE_DEBUG_MARKER" in (tmp_path / "normal" / "debug" / "execution.log").read_text(encoding="utf-8")
-    assert "AssertionError" in (tmp_path / "normal" / "debug" / "pytest-output.log").read_text(encoding="utf-8")
-    verbose = subprocess.run(base + ["--output-dir", str(tmp_path / "verbose"), "--exfw-console-log"], cwd=tmp_path, env=env, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30)
+    normal_dir = tmp_path / "normal" / "debug"
+    assert [log.name for log in normal_dir.glob("*.log")] == ["execution.log"]
+    saved = (normal_dir / "execution.log").read_text(encoding="utf-8")
+    assert sum("| DEBUG" in line and line.endswith("CASE_DEBUG_MARKER") for line in saved.splitlines()) == 1
+    assert "MODULE_INFO_MARKER" in saved
+    assert "\nCASE_PRINT_MARKER\n" in saved
+    assert "AssertionError" in saved
+    verbose = subprocess.run(base + ["--output-dir", str(tmp_path / "verbose"), "--log-cli-level=DEBUG"], cwd=tmp_path, env=env, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30)
     assert verbose.returncode == 1
-    assert "| WARNING  |" in verbose.stdout + verbose.stderr
+    assert any("DEBUG" in line and line.endswith("CASE_DEBUG_MARKER") for line in verbose.stdout.splitlines())
+    assert not any("用例失败，阶段=call" in line for line in verbose.stdout.splitlines())
 
 
 def test_interactive_terminal_refreshes_without_losing_failures(monkeypatch):

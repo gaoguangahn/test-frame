@@ -50,7 +50,10 @@ def main(argv: list[str] | None = None) -> int:
     runner_logger.setLevel(logging.INFO)
     runner_logger.propagate = False
     handler = logging.FileHandler(runner_config.output_dir / "runner.log", mode="w", encoding="utf-8")
-    handler.setFormatter(logging.Formatter("%(asctime)s | %(levelname)s | %(message)s"))
+    handler.setFormatter(logging.Formatter(
+        "%(asctime)s | %(levelname)s | %(message)s",
+        datefmt="%Y-%m-%d %H:%M:%S",
+    ))
     runner_logger.addHandler(handler)
     started_at = time.time()
     print(f"[dynamic-runner] 开始执行：config={runner_config.config_path}, test_path={runner_config.test_path}, "
@@ -107,19 +110,21 @@ def run_tasks(*, runner_config: DynamicRunnerConfig, tasks: list[DynamicRunnerTa
         for task in tasks:
             task.output_dir.mkdir(parents=True, exist_ok=True)
             command = build_pytest_command(runner_config=runner_config, task=task)
-            print(f"[dynamic-runner] 启动任务：testbed={task.testbed_name}, serial={task.main_serial}, output={task.output_dir}", flush=True)
             logger.info("启动 testbed=%s serial=%s command=%s", task.testbed_name, task.main_serial, command)
-            output = (task.output_dir / "pytest-output.log").open("w", encoding="utf-8")
             progress_handle = tempfile.NamedTemporaryFile(prefix="exfw-progress-", suffix=".jsonl", delete=False)
             progress_path = Path(progress_handle.name)
             progress_handle.close()
             env = os.environ.copy()
             env.update(EXFW_RUNNER_MODE="1", EXFW_SESSION_OUTPUT=str(task.output_dir), EXFW_PROGRESS_FILE=str(progress_path), PYTHONUNBUFFERED="1", PYTHONIOENCODING="utf-8")
             started_at = time.time()
+            # 临时文件可收集诊断输出，子进程不会因管道写满而阻塞。
+            output = None
             try:
+                output = tempfile.TemporaryFile(mode="w+b")
                 process = subprocess.Popen(command, cwd=str(runner_config.project_root), stdout=output, stderr=subprocess.STDOUT, env=env)
             except Exception as error:
-                output.close()
+                if output is not None:
+                    output.close()
                 progress_path.unlink(missing_ok=True)
                 logger.exception("启动设备子进程失败 serial=%s", task.main_serial)
                 print(f"[{task.main_serial}] 启动失败：{error}；详情：{runner_config.output_dir / 'runner.log'}", file=sys.stderr, flush=True)
@@ -155,7 +160,6 @@ def run_tasks(*, runner_config: DynamicRunnerConfig, tasks: list[DynamicRunnerTa
                     offsets[task.main_serial] = stream.tell()
                 if exit_code is None:
                     continue
-                output.close()
                 progress_path.unlink(missing_ok=True)
                 duration = round(time.time() - started_at, 3)
                 processing = None
@@ -173,6 +177,11 @@ def run_tasks(*, runner_config: DynamicRunnerConfig, tasks: list[DynamicRunnerTa
                           "command": command, "exit_code": exit_code, "duration_seconds": duration,
                           "processing": processing, "status": ("passed" if exit_code == 0 else
                               "failed" if exit_code == 1 and session_data.get("exitstatus") is not None else "interrupted")}
+                if result["status"] == "interrupted" or (
+                    exit_code != 0 and not (task.output_dir / "execution.log").is_file()
+                ):
+                    _log_child_diagnostics(logger, task.main_serial, exit_code, output)
+                output.close()
                 terminal.finish(task.main_serial, exit_code, interrupted=result["status"] == "interrupted")
                 results.append(result)
                 logger.info("任务结束 serial=%s exit_code=%s duration=%s", task.main_serial, exit_code, duration)
@@ -195,8 +204,26 @@ def run_tasks(*, runner_config: DynamicRunnerConfig, tasks: list[DynamicRunnerTa
                 except OSError:
                     logger.exception("终止子进程失败 serial=%s", task.main_serial)
             if not output.closed:
-                output.close()
+                try:
+                    _log_child_diagnostics(logger, task.main_serial, process.poll(), output)
+                finally:
+                    output.close()
             progress_path.unlink(missing_ok=True)
+
+
+def _log_child_diagnostics(logger, serial, exit_code, output):
+    """将异常退出子进程最后一段终端输出写入批次日志。"""
+    try:
+        size = output.seek(0, os.SEEK_END)
+        offset = max(0, size - 64 * 1024)
+        output.seek(offset)
+        details = output.read().decode("utf-8", errors="replace").strip()
+    except OSError:
+        logger.exception("读取子进程诊断失败 serial=%s exit_code=%s", serial, exit_code)
+        return
+    if offset:
+        details = f"（仅保留最后 64 KiB）\n{details}"
+    logger.error("pytest 子进程异常结束 serial=%s exit_code=%s\n%s", serial, exit_code, details)
 
 
 def build_pytest_command(

@@ -39,7 +39,7 @@ class DynamicPopupHandler:
 
             if action != "unknown":
                 if action == "cv":
-                    self.logger.info("watcher 命中，触发一次 CV 弹窗检测")
+                    self.logger.debug("watcher 命中，触发一次 CV 弹窗检测")
                     return self._handle_cv_popup()
 
                 self._execute_action(action=action, coord=coord, source="watcher")
@@ -108,7 +108,7 @@ class DynamicPopupHandler:
         click_coord, _, _ = self.popup_detector.detect_image(image=image)
 
         if click_coord is None:
-            self.logger.info("CV 未检测到可处理的弹窗关闭按钮")
+            self.logger.debug("CV 未检测到可处理的弹窗关闭按钮")
             return False
 
         x, y = click_coord

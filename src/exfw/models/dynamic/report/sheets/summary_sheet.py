@@ -8,6 +8,7 @@ from ..utils.report_util import (
     _get_range_percent,
     format_duration,
 )
+from .log.data_analyse.radar import sum_counts
 
 
 class SummarySheet:
@@ -22,7 +23,6 @@ class SummarySheet:
         test_info = test_info if isinstance(test_info, dict) else {}
         total_test_time = self._get_total_test_time(test_info)
         total_swipes = self._get_total_swipes(test_info)
-        total_start_exit = self._get_total_start_exit(test_info)
         header_info = self._build_header_info(test_info)
 
         report_rows = []
@@ -36,8 +36,8 @@ class SummarySheet:
         # 3.应用内点击响应-Trace
         report_rows.extend(self.click_transition_trace(summary_data))
 
-        # 4.应用启动退出动效（性能雷达）
-        report_rows.extend(self.app_animator_log(summary_data, total_start_exit))
+        # 4.动效卡顿（性能雷达）
+        report_rows.extend(self.app_animator_log(summary_data))
 
         # 5.应用内滑动（性能雷达）
         report_rows.extend(self.app_swipe_log(summary_data, total_swipes))
@@ -75,30 +75,6 @@ class SummarySheet:
         total_swipes = action_stats.get("total_swipes", 0)
         return total_swipes if isinstance(total_swipes, (int, float)) else 0
 
-
-    def _get_total_start_exit(self, test_info):
-        """获取整次测试启动退出总次数，start_app 与 home 都计入启退动效。"""
-
-        action_stats = test_info.get("action_stats") or {}
-        total_start_exit = action_stats.get("total_start_exit")
-
-        if isinstance(total_start_exit, (int, float)) and not isinstance(
-            total_start_exit, bool
-        ):
-            return total_start_exit
-
-        total_start_app = action_stats.get("total_start_app", 0)
-        total_home = action_stats.get("total_home", 0)
-        total = 0
-
-        if isinstance(total_start_app, (int, float)) and not isinstance(
-            total_start_app, bool
-        ):
-            total += total_start_app
-        if isinstance(total_home, (int, float)) and not isinstance(total_home, bool):
-            total += total_home
-
-        return total
 
     def _build_header_info(self, test_info):
         """从 test_info 构造 summary 顶部展示信息。"""
@@ -1101,131 +1077,84 @@ class SummarySheet:
             },
         ]
 
-    def app_animator_log(self, summary_data, total_start_exit):
-        """应用启动退出动效（性能雷达）"""
-
-        total_bd_time = summary_data.get("total_bd_time") or 0
-        bd_animator_counts = summary_data.get("bd_animator_counts") or []
-
-        def _count(index):
-            if index < len(bd_animator_counts):
-                value = bd_animator_counts[index]
-                return value if isinstance(value, (int, float)) else 0
-            return 0
-
-        action_total = (
-            total_start_exit
-            if isinstance(total_start_exit, (int, float))
-            and not isinstance(total_start_exit, bool)
-            else 0
+    def app_animator_log(self, summary_data):
+        """按场景合并 BD 动效类型，并生成第 0 页的卡顿指标。"""
+        scenes = (
+            (
+                "应用启动退出动效",
+                ("HOME_TO_APP_ANIMATION", "APP_TO_HOME_ANIMATION"),
+                "启退",
+            ),
+            (
+                "下拉通控动效",
+                ("APP_CONTROL_CENTER_PANEL", "APP_NOTIFICATION_PANEL"),
+                "动效",
+            ),
+            ("桌面滑动", ("LAUNCHER_SLIDE_ANIMATION",), "动效"),
+            ("负一屏动效", ("HIBOARD_SLIDE_OUT", "HIBOARD_SLIDE_IN"), "动效"),
+            ("下拉搜索动效", ("PULL_TO_SEARCH_ANIMATION",), "动效"),
         )
-        all_counts = action_total if action_total > 0 else sum(bd_animator_counts)
+        bd_animation = summary_data.get("bd_animation") or {}
+        time_hours = (summary_data.get("total_bd_time") or 0) / 3600
+        rows = []
+        for scene, types, action in scenes:
+            samples = [bd_animation[kind] for kind in types if kind in bd_animation]
+            counts = sum_counts(sample["duration_bucket_counts"] for sample in samples)
+            total = sum(sample["total_animations"] for sample in samples)
+            rows.extend(
+                self._animation_rows(
+                    f"{scene}（性能雷达）", counts, total, time_hours, action
+                )
+            )
+        return rows
 
-        # Counts 为空通常表示没有卡顿。只要有操作次数，就显示 0，而不是横线。
-        total_jank_count = jank_count(bd_animator_counts)
-        slight_count = _count(1)
-        obvious_count = _count(2)
-        serious_count = sum(bd_animator_counts[2:]) if len(bd_animator_counts) > 2 else 0
-
-        count1 = label1 = count2 = label2 = count3 = label3 = count4 = label4 = 0
-        count5 = label5 = count6 = label6 = count7 = label7 = count8 = label8 = 0
-
-        if all_counts > 0 or bd_animator_counts:
-            time_hours = total_bd_time / 3600
-            count1, label1 = _gen_count_and_label2(
-                total_jank_count, time_hours, multiplier=1000
-            )
-            count2, label2 = _gen_count_and_label2(
-                slight_count, time_hours, multiplier=1000
-            )
-            count3, label3 = _gen_count_and_label2(
-                obvious_count, time_hours, multiplier=1000
-            )
-            count4, label4 = _gen_count_and_label2(
-                serious_count, time_hours, multiplier=1000
-            )
-            count5, label5 = _gen_count_and_label2(
-                total_jank_count, all_counts, multiplier=100
-            )
-            count6, label6 = _gen_count_and_label2(
-                slight_count, all_counts, multiplier=100
-            )
-            count7, label7 = _gen_count_and_label2(
-                obvious_count, all_counts, multiplier=100
-            )
-            count8, label8 = _gen_count_and_label2(
-                serious_count, all_counts, multiplier=100
-            )
-
-        return [
+    @staticmethod
+    def _animation_rows(scene, counts, total, time_hours, action):
+        # 动效沿用启退的分档口径，严重卡顿包含第 2 档及之后。
+        metrics = (
+            ("总卡顿次数（>50ms）", jank_count(counts), "250/500"),
+            ("轻微卡顿次数（50~84ms）", sum(counts[1:2]), "-"),
+            ("明显卡顿次数（84~134ms）", sum(counts[2:3]), "-"),
+            ("严重卡顿次数（>84ms）", sum(counts[2:]), "0/200"),
+        )
+        rows = [
             {
-                "测试场景": "应用启动退出动效（性能雷达）",
+                "测试场景": scene,
                 "测试指标": "总动效次数",
                 "标准(S/A/B)": "-",
-                "指标值": all_counts,
-                "指标数值": all_counts,
-            },
-            {
-                "测试场景": "应用启动退出动效（性能雷达）",
-                "测试指标": "总卡顿次数（>50ms）/千小时",
-                "标准(S/A/B)": "250/500",
-                "指标值": count1,
-                "指标数值": label1,
-            },
-            {
-                "测试场景": "应用启动退出动效（性能雷达）",
-                "测试指标": "轻微卡顿次数（50~84ms）/千小时",
-                "标准(S/A/B)": "-",
-                "指标值": count2,
-                "指标数值": label2,
-            },
-            {
-                "测试场景": "应用启动退出动效（性能雷达）",
-                "测试指标": "明显卡顿次数（84~134ms）/千小时",
-                "标准(S/A/B)": "-",
-                "指标值": count3,
-                "指标数值": label3,
-            },
-            {
-                "测试场景": "应用启动退出动效（性能雷达）",
-                "测试指标": "严重卡顿次数（>84ms）/千小时",
-                "标准(S/A/B)": "0/200",
-                "指标值": count4,
-                "指标数值": label4,
-            },
-            {
-                "测试场景": "应用启动退出动效（性能雷达）",
-                "测试指标": "总卡顿次数（>50ms）/百次启退",
-                "标准(S/A/B)": "-",
-                "指标值": count5,
-                "指标数值": label5,
-            },
-            {
-                "测试场景": "应用启动退出动效（性能雷达）",
-                "测试指标": "轻微卡顿次数（50~84ms）/百次启退",
-                "标准(S/A/B)": "-",
-                "指标值": count6,
-                "指标数值": label6,
-            },
-            {
-                "测试场景": "应用启动退出动效（性能雷达）",
-                "测试指标": "明显卡顿次数（84~134ms）/百次启退",
-                "标准(S/A/B)": "-",
-                "指标值": count7,
-                "指标数值": label7,
-            },
-            {
-                "测试场景": "应用启动退出动效（性能雷达）",
-                "测试指标": "严重卡顿次数（>84ms）/百次启退",
-                "标准(S/A/B)": "-",
-                "指标值": count8,
-                "指标数值": label8,
-            },
+                "指标值": total,
+                "指标数值": total,
+            }
         ]
+        for unit, denominator, multiplier in (
+            ("千小时", time_hours, 1000),
+            (f"百次{action}", total, 100),
+        ):
+            use_start_exit_standard = unit == "千小时" and action == "启退"
+            for metric, count, standard in metrics:
+                if multiplier == 100 and total == 0:
+                    value = label = "-"
+                elif counts:
+                    value, label = _gen_count_and_label2(
+                        count, denominator, multiplier=multiplier
+                    )
+                else:
+                    value = label = 0
+                rows.append(
+                    {
+                        "测试场景": scene,
+                        "测试指标": f"{metric}/{unit}",
+                        "标准(S/A/B)": standard if use_start_exit_standard else "-",
+                        "指标值": value,
+                        "指标数值": label,
+                    }
+                )
+        return rows
 
     def app_swipe_log(self, summary_data, total_swipes):
         """应用内滑动（性能雷达7.0）"""
-        bd_fluency_counts = summary_data.get("bd_fluency_counts") or []
+        bd_fluency = summary_data.get("bd_fluency") or {}
+        bd_fluency_counts = bd_fluency.get("duration_bucket_counts") or []
         total_bd_time = summary_data.get("total_bd_time") or 0
         all_counts = total_swipes if isinstance(total_swipes, (int, float)) else 0
 

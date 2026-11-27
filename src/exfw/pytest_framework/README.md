@@ -717,4 +717,4 @@ exfw.pytest_framework 负责通用上下文和机制
 
 ## 日志输出
 
-`execution.log` 记录框架与用例日志，包含可用的用例 nodeid 和轮次。普通 pytest 运行还会将 pytest 终端报告写入输出目录的 `pytest-output.log`；该文件不保证包含 `-s` 时直接写到 stdout/stderr 的内容。直接执行 pytest 时默认保留 pytest 原生输出；需要在终端显示框架日志可添加 `--exfw-console-log`。通过 dynamic runner 运行时，子进程的完整 stdout/stderr 会保存到同名文件，交互式终端显示设备进度，结束后按设备汇总失败用例；非交互终端逐行显示。每次运行会覆盖这些日志，需保留历史时请使用独立输出目录。
+`execution.log` 是每个会话的运行日志，记录 DEBUG 及以上的标准日志，时间精确到秒。轮次切换和用例开始各有独立的提示，失败记录包含完整 nodeid、阶段和堆栈。模块可以使用 `logging.getLogger(__name__)`，用例可以使用 `test_logger` 和 `self.step()`。需要查看实时日志时，直接运行 pytest 并添加 `--log-cli-level=INFO` 或 `--log-cli-level=DEBUG`。动态模型 runner 的终端显示各设备进度和失败清单，子进程异常退出的诊断写入批次目录的 `runner.log`。每次运行会覆盖同目录的运行日志，需保留历史时请使用独立输出目录。

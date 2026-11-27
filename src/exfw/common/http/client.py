@@ -30,6 +30,7 @@ class HttpJsonClient:
         total_attempts = request.retries + 1
         last_response: requests.Response | None = None
         last_error: Exception | None = None
+        failure_reason = "未执行请求"
 
         for attempt in range(1, total_attempts + 1):
             try:
@@ -48,7 +49,7 @@ class HttpJsonClient:
                 )
 
                 if is_success:
-                    self._logger.info(
+                    self._logger.debug(
                         "HTTP 上传成功：name=%s, status=%s, attempt=%s/%s",
                         request.name,
                         response.status_code,
@@ -59,18 +60,19 @@ class HttpJsonClient:
                         request.on_success(response)
                     return True
 
-                self._logger.warning(
-                    "HTTP 上传失败：name=%s, status=%s, attempt=%s/%s, response=%s",
+                failure_reason = f"HTTP {response.status_code}，响应未通过校验"
+                self._logger.debug(
+                    "HTTP 上传未成功：name=%s, status=%s, attempt=%s/%s",
                     request.name,
                     response.status_code,
                     attempt,
                     total_attempts,
-                    response.text,
                 )
 
             except requests.RequestException as error:
                 last_error = error
-                self._logger.warning(
+                failure_reason = f"{type(error).__name__}: {error}"
+                self._logger.debug(
                     "HTTP 上传异常：name=%s, attempt=%s/%s, error=%s",
                     request.name,
                     attempt,
@@ -82,9 +84,10 @@ class HttpJsonClient:
                 time.sleep(self._retry_interval)
 
         self._logger.error(
-            "HTTP 上传最终失败：name=%s, url=%s",
+            "HTTP 上传最终失败：name=%s, attempts=%s, reason=%s",
             request.name,
-            request.url,
+            total_attempts,
+            failure_reason,
         )
 
         if request.on_failure is not None:

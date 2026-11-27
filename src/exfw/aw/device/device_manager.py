@@ -97,7 +97,7 @@ class DeviceManager:
         except Exception as e:
             self.logger.warning(f"唤醒/解锁设备时发生异常(可忽略): {serial}, {e}")
 
-        self.logger.info("连接前清理环境：重启 atx-agent 并停止 uiautomator...")
+        self.logger.debug("连接前清理 atx-agent 和 uiautomator，serial=%s", serial)
         try:
             adb_dev.shell("/data/local/tmp/atx-agent server --stop")  # 停止 atx-agent
             adb_dev.app_stop("com.github.uiautomator")  # 杀 uiautomator
@@ -112,10 +112,8 @@ class DeviceManager:
 
         # 4. 正式连接 uiautomator2
         try:
-            self.logger.info(f"环境清理完毕, uiautomator2 连接设备 {serial}...")
-            driver = AdbDriver(serial=serial, model=model, logger=self.logger)
-            self.logger.info(f"ADB 设备连接成功: {serial}")
-            return driver
+            self.logger.debug("通过 uiautomator2 连接设备，serial=%s", serial)
+            return AdbDriver(serial=serial, model=model)
         except Exception as e:
             self.logger.error(f"ADB 设备连接失败: {serial}, {e}")
             raise ConnectionError(f"ADB 设备连接失败: {serial}, {e}") from e

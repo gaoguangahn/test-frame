@@ -27,7 +27,6 @@ pytest_plugins = [
     "exfw.pytest_framework.hooks.session_results",
     "exfw.pytest_framework.hooks.case_results",
     "exfw.pytest_framework.hooks.log_context",
-    "exfw.pytest_framework.hooks.terminal_output",
 ]
 
 
@@ -38,9 +37,6 @@ def pytest_addoption(parser: pytest.Parser) -> None:
     此 Hook 在 pytest 参数解析阶段调用。
     """
     group = parser.getgroup("exfw", "EXFW 测试框架选项")
-
-    group.addoption("--exfw-console-log", action="store_true", default=False,
-                    help="在终端显示框架运行日志。")
 
     group.addoption(
         "--project-config",
@@ -183,8 +179,12 @@ def pytest_configure(config: pytest.Config) -> None:
 
         config.stash[EXFW_RUN_CONFIG_KEY] = run_config
 
-        # 再初始化日志：此后 exfw.* 的日志都会写入同一文件。
-        log_file = configure_logging(run_config.output_dir, console=config.getoption("--exfw-console-log"))
+        log_file, close_logging = configure_logging(run_config.output_dir)
+        config.add_cleanup(close_logging)
+        # 文件保存 DEBUG，失败报告默认只附带 WARNING 及以上的日志。
+        if config.pluginmanager.hasplugin("logging"):
+            if config.getoption("log_level") is None and not config.getini("log_level"):
+                config.option.log_level = "WARNING"
 
         logger = logging.getLogger("exfw.plugin")
 
@@ -204,6 +204,17 @@ def pytest_configure(config: pytest.Config) -> None:
 
     except (FileNotFoundError, TypeError, ValueError) as error:
         raise pytest.UsageError(str(error)) from error
+
+
+@pytest.hookimpl(trylast=True)
+def pytest_sessionstart(session: pytest.Session) -> None:
+    if os.environ.get("EXFW_RUNNER_MODE"):
+        return
+    config = session.config
+    run_config = config.stash.get(EXFW_RUN_CONFIG_KEY, None)
+    reporter = config.pluginmanager.get_plugin("terminalreporter")
+    if run_config is not None and reporter is not None:
+        reporter.write_line(f"调试输出目录 {run_config.output_dir}")
 
 
 def _select_devices(
