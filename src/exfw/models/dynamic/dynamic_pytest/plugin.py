@@ -1,9 +1,7 @@
 from __future__ import annotations
 
 import logging
-import os
 from collections.abc import Mapping
-from dataclasses import replace
 import pytest
 import requests
 
@@ -16,7 +14,7 @@ from exfw.pytest_framework.rounds.runner import get_or_create_round_task_runner
 
 from exfw.models.dynamic.capture.service import DynamicModelCaptureService
 from .round.round_capture import DynamicModelRoundCaptureTask
-from .config import load_dynamic_model_config
+from .config import DynamicProcessingConfig, load_dynamic_model_config
 from .runtime import DYNAMIC_MODEL_RUNTIME_KEY, DynamicModelRuntime
 
 
@@ -29,6 +27,19 @@ pytest_plugins = [
     "exfw.models.dynamic.dynamic_pytest.fixtures.upload_context",
     "exfw.models.dynamic.dynamic_pytest.fixtures.config",
 ]
+
+
+def pytest_addoption(parser: pytest.Parser) -> None:
+    group = parser.getgroup("dynamic-model", "动态模型选项")
+    group.addoption(
+        "--dynamic-analysis", choices=("true", "false"), default="true",
+        help="解析性能日志和 Trace，默认 true。",
+    )
+    group.addoption(
+        "--dynamic-upload", choices=("true", "false"), default="false",
+        help="上传动态模型结果，默认 false。需要启用解析。",
+    )
+
 
 def pytest_configure(config: pytest.Config) -> None:
     """初始化动态模型专用 pytest 扩展。"""
@@ -45,10 +56,16 @@ def pytest_configure(config: pytest.Config) -> None:
 
     if runtime is None:
         run_config = config.stash[EXFW_RUN_CONFIG_KEY]
-        dynamic_model_config = load_dynamic_model_config(run_config.project_config)
-        # 单独 pytest 调试只做本地解析；批量 runner 按项目配置控制上传。
-        if not os.environ.get("EXFW_RUNNER_MODE"):
-            dynamic_model_config = replace(dynamic_model_config, upload_enabled=False)
+        try:
+            processing = DynamicProcessingConfig(
+                analysis_enabled=config.getoption("--dynamic-analysis") == "true",
+                upload_enabled=config.getoption("--dynamic-upload") == "true",
+            )
+            dynamic_model_config = load_dynamic_model_config(
+                run_config.project_config, processing=processing
+            )
+        except (TypeError, ValueError) as error:
+            raise pytest.UsageError(f"动态模型配置无效：{error}") from error
 
         try:
             capture_service = DynamicModelCaptureService()
@@ -56,7 +73,7 @@ def pytest_configure(config: pytest.Config) -> None:
             raise pytest.UsageError(f"动态模型采集配置无效：{error}") from error
 
         task_id = None
-        if dynamic_model_config.upload_enabled:
+        if processing.upload_enabled:
             try:
                 task_id = _create_case_result_task_id()
             except requests.RequestException as error:
@@ -67,11 +84,14 @@ def pytest_configure(config: pytest.Config) -> None:
                 raise pytest.UsageError(
                     f"用例结果服务返回的任务 ID 无效：{error}"
                 ) from error
-        else:
-            logger.info("结果上报已关闭：仍会解析并保存本地结果。")
 
         try:
-            reporter = DynamicResultProcessor(run_config.output_dir, get_session_result_store(config), max_workers=2, parse_max_workers=8, upload_enabled=dynamic_model_config.upload_enabled)
+            reporter = DynamicResultProcessor(
+                run_config.output_dir,
+                get_session_result_store(config),
+                analysis_enabled=processing.analysis_enabled,
+                upload_enabled=processing.upload_enabled,
+            )
         except (OSError, TypeError, ValueError) as error:
             raise pytest.UsageError(f"动态模型解析配置无效：{error}") from error
 
@@ -85,8 +105,15 @@ def pytest_configure(config: pytest.Config) -> None:
         config.stash[DYNAMIC_MODEL_RUNTIME_KEY] = runtime
 
         get_session_result_store(config).update_extension(
-            "dynamic_model", {"task_id": task_id, "local_run_id": reporter.local_run_id, "upload_enabled": dynamic_model_config.upload_enabled}
+            "dynamic_model",
+            {
+                "task_id": task_id,
+                "local_run_id": reporter.local_run_id,
+                "analysis_enabled": processing.analysis_enabled,
+                "upload_enabled": processing.upload_enabled,
+            },
         )
+        logger.info("动态模型结果处理：解析=%s，上传=%s", processing.analysis_enabled, processing.upload_enabled)
 
         if task_id is not None:
             logger.info("动态模型测试任务 ID 已创建：task_id=%s", task_id)

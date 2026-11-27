@@ -44,6 +44,7 @@ class TestDemo(DynamicCase):
 | 点击 | `self.device.click(text="搜索")`、`click(description="返回")`、`click(resourceId="包名:id/控件")` 或 `click(point=[x, y])`。所有参数为关键字；可用 `textMatches`、`descriptionMatches`、`className`。 |
 | 双击 / 长按 | `self.device.double_click(text="相册")`；`self.device.long_click(text="相册", duration=1.0)`。定位参数与点击相同。 |
 | 方向滑动 | `self.device.swipe(direction=Direction.UP, times=2)`；方向支持 `UP`、`DOWN`、`LEFT`、`RIGHT`、`DOWN_SLIGHT`；`interval` 为多次滑动间隔秒数。 |
+| 桌面滑动 / 桌面下拉搜索 | 桌面翻页用 `self.device.home_slide(direction=Direction.LEFT)`，下拉搜索用 `self.device.home_search_slide()`，以便动态模型分别统计。 |
 | 按路径滑动 | `self.device.swipe(start=(100, 800), end=(100, 300), times=1)`；仅当 IR 提供了可靠坐标时使用。 |
 | 文本输入 | 聚焦输入框后调用 `self.device.set_text("内容")`；需要模拟键盘点击时可用 `self.keyboard_factory(self.device).input_text("内容")`。 |
 | 返回 / 桌面 | `self.device.back()`、`self.device.home()`；`method="key"` 为默认值，也支持 `method="swipe"`。 |
@@ -89,5 +90,6 @@ self.popup_handler.handle_continuously(watcher=watcher, timeout=5, interval=0.5)
 - 保持 IR 的操作顺序、次数、方向、等待和预期；不自行添加可能改变业务状态的操作。
 - 区分返回上一页与返回桌面；不要把应用名称当包名或把像素坐标当比例坐标。
 - 仅在目标、检查条件、设备或资源信息可靠时生成对应调用；不支持或信息不足的操作应明确标记，不能静默省略或虚构接口。
-- 用例集需加载 `exfw.pytest_framework.plugin` 和 `exfw.models.dynamic.dynamic_pytest.plugin`；测试配置需提供 `main` 设备与存在的资源目录。是否上传由项目配置决定。
+- 用例集需加载 `exfw.pytest_framework.plugin` 和 `exfw.models.dynamic.dynamic_pytest.plugin`，测试床需提供 `main` 设备。调用模拟键盘时，默认从用例旁的 `resources/keyboard/<device.model>/` 加载资源。
+- 直接运行 pytest 时默认解析、关闭上传，可用 `--dynamic-analysis` 和 `--dynamic-upload` 传入 `true` 或 `false`。runner 从项目配置读取这两个开关。
 - 生成后至少做 Python 语法检查和 pytest 收集检查；设备行为、键盘资源和页面断言仍需在目标环境验证。

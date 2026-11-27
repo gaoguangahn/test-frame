@@ -4,7 +4,7 @@ from pathlib import Path
 from typing import Any
 
 from .data.data_fetcher import ReportDataFetcher
-from .data.report_dataset import build_report_dataset
+from .data.report_dataset import NoReportData, build_report_dataset
 from .bd_jank.archive import archive_jank_traces
 from .bd_jank.selection import select_jank_cases
 from .sheets import (
@@ -173,15 +173,8 @@ class ReportGenerator:
             print(f"❌ [结果汇总页] 报表生成失败: {error}")
             traceback.print_exc()
 
-        # 14. 保存表格
-        try:
-            self.excel.move_sheet_to_front("0.结果汇总")
-            self.excel.save()
-            print(f"✅ 报告已成功保存至: {output_file}")
-        except Exception as e:
-            print(f"❌ 报告保存失败: {e}")
-            traceback.print_exc()
-            return
+        self.excel.move_sheet_to_front("0.结果汇总")
+        self.excel.save()
 
         if self.dataset is None:
             raise RuntimeError("报告数据尚未加载，无法归档 BD 卡顿 Trace。")
@@ -191,9 +184,15 @@ class ReportGenerator:
         archive_jank_traces(self.dataset.report_tasks, selected)
 
 
-if __name__ == "__main__":
+def generate_performance_report(
+    task_dir: Path, output_file: Path, *, source: str, serial=None, round=None,
+    require_metrics: bool = False,
+) -> Path:
+    """从批次目录生成 Excel，并按同一筛选范围归档卡顿 Trace。"""
     reporter = ReportGenerator()
-    task_dir = r"D:\ptrace_analysis\execute_framework\execute_framework\bvl"
-    reporter.load_report_data(task_dir=task_dir)
-    print(reporter.trace_data.keys())
-    reporter.generate_report(output_file="test.xlsx")
+    reporter.load_report_data(str(task_dir), serial=serial, round=round, source=source)
+    if require_metrics and not (reporter.trace_data or reporter.log_data):
+        raise NoReportData("本批次没有可用于性能报告的本地解析指标。")
+    output_file.parent.mkdir(parents=True, exist_ok=True)
+    reporter.generate_report(output_file)
+    return output_file

@@ -1,34 +1,58 @@
-# execute-framework
+# EXFW · Android 自动化测试框架
 
-基于 pytest 的 Android 自动化测试框架，提供设备操作、多轮执行、动态模型采集与结果上报，以及 Excel 报告。
+EXFW 基于 pytest。测试人员在项目配置中定义测试床，在 Python 用例中按角色操作手机。框架统一记录步骤、日志和执行结果，各测试模型提供自己的用例入口。
 
-## 环境与配置
+| 要做什么 | 从哪里开始 |
+| --- | --- |
+| 写一条手机操作用例，调试或重复执行 | 本页「运行第一条设备用例」 |
+| 测启动、滑动等性能，采集 Trace，生成 Excel | [动态模型使用指南](src/exfw/models/dynamic/README.md) |
+| 用 AI 遍历应用界面，保存截图并做适配巡检 | [界面适配巡检指南](src/exfw/models/ui_adaptation/README.md) |
 
-需要 Python 3.12 或更高版本、uv、ADB 和可连接的 Android 设备。安装依赖：
+## 准备环境
 
-```bash
+以下命令在工程根目录的 PowerShell 中执行。项目使用 Python 3.12，`uv sync` 会创建 `.venv` 并安装依赖，之后用 `uv run` 执行命令即可。
+
+```powershell
 uv sync
-adb devices
+uv run python --version
 ```
 
-如果尚未安装 uv，或同步依赖时遇到网络问题，见文末的“uv 安装与环境排查”。
+如果终端找不到 `uv`，可先运行下面的安装命令，重新打开终端，用 `uv --version` 确认后再同步依赖。[uv 官方安装说明](https://docs.astral.sh/uv/getting-started/installation/)
 
-业务用例由使用者维护，仓库主要提供 `src/` 下的能力。动态模型在用例目录的 `conftest.py` 中加载以下插件。
+```powershell
+powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"
+```
+
+项目默认使用清华 PyPI 镜像。遇到包源连接或下载错误时，可用 `uv sync --default-index https://pypi.org/simple` 临时切到官方源。本地依赖 `metric-parser` 来自仓库的 [vendor 目录](vendor/)。仅运行测试时，也可用 `uv sync --no-dev` 跳过含 Windows 专用依赖的开发工具。
+
+运行手机用例前，安装 Android SDK Platform-Tools，将 `adb` 加入 PATH，在手机上开启 USB 调试并授权。执行 `adb devices`，确认目标序列号旁显示 `device`。
+
+## 配置测试床
+
+编辑工程根目录的 [project.yaml](project.yaml)。测试床是一起参与一次 pytest 会话的一组设备。下面将一台手机设为 `lab_a` 的主设备，请把 `YOUR_SERIAL` 换成 `adb devices` 中的实际序列号。
+
+```yaml
+testbeds:
+  lab_a:
+    devices:
+      - name: main
+        serial: "YOUR_SERIAL"
+        driver: adb
+```
+
+`name` 是设备在用例中的角色，`model` 可选。通用设备用例通过 `self.device` 访问 `main` 或测试床内唯一的设备；多设备用例可以使用 `self.devices["角色名"]`。某个角色连接失败时，框架记录原因，用例访问该角色时才报错。
+
+## 运行第一条设备用例
+
+本地业务用例放在 `tests/`，该目录默认由 Git 忽略。首次使用时创建下面两个文件，已有测试套可直接使用已有用例。
+
+**`tests/conftest.py`** 加载通用插件，使 pytest 能识别框架参数和 fixture。
 
 ```python
-pytest_plugins = [
-    "exfw.pytest_framework.plugin",
-    "exfw.models.dynamic.dynamic_pytest.plugin",
-]
+pytest_plugins = ["exfw.pytest_framework.plugin"]
 ```
 
-参考根目录 `project.yaml` 配置 `testbeds` 和 `test_models.dynamic_model`。设备序列号须与 ADB 一致，动态模型要求测试床包含名为 `main` 的设备。配置中的相对路径以配置文件所在目录为基准。runner 启用结果上传时，动态插件初始化会向结果服务申请任务 ID，需确保服务可连接。直接 pytest 调试默认不上报。服务地址见 `src/exfw/models/dynamic/server_config.py`。
-
-## 通用设备用例
-
-`GenericCase` 提供 ADB 操作、可选的 `self.ai.act()` 和步骤记录。普通 pytest 结果写入 `session_result.json`，设备日志和 Trace 采集由动态模型负责。
-
-在通用用例目录的 `conftest.py` 中加载 `pytest_plugins = ["exfw.pytest_framework.plugin"]`。如果上层目录已加载通用插件，直接继承即可。通用用例放在只加载通用插件的目录，例如 `tests/generic/`。
+**`tests/generic/test_home.py`** 定义一个通用设备用例。
 
 ```python
 from exfw.models.generic import GenericCase
@@ -40,121 +64,30 @@ class TestHome(GenericCase):
         self.device.home()
 ```
 
-```bash
-uv run python -m pytest tests/generic --testbed lab_a
-```
-
-通过 `--testbed` 选择项目配置中的测试床。框架逐台尝试连接测试床内的设备。`self.device` 优先使用 `main`，单设备测试床直接使用唯一配置的设备。多设备用例通过 `self.devices[NAME]` 选择设备，访问连接失败的角色时会收到包含设备名、SN 和原因的错误。需要重复运行同一组用例时使用 `--rounds`。
-
-## 界面适配巡检
-
-`UiAdaptationCase` 按应用类型定义探索目标，每个用例巡检一个应用，自动保存页面截图和探索结果。入口和产物见 [界面适配巡检](src/exfw/models/ui_adaptation/README.md)。
-
-## 编写和运行动态模型用例
-
-```python
-from exfw.models.dynamic import DynamicCase
-
-class TestDemo(DynamicCase):
-    def test_demo(self):
-        self.step("点击搜索框")
-        self.device.click(500, 1000)
-```
-
-`self.step()` 记录步骤并按配置截图，返回记录字典；失败时也会截图。`self.device` 是主设备；基类还提供键盘工厂、弹窗处理和 Trace 采集能力。
-
-```bash
-uv run python -m pytest tests/debug/test_demo.py
-```
-
-默认读取项目根目录的 `project.yaml`，输出到 `outputs/<测试床名>`。配置一个测试床时自动选择，多个测试床通过 `--testbed` 选择。不传 `--rounds` 时，pytest 执行一遍，完成用例级采集和本地解析，产物仍归入 `round_001`。显式传 `--rounds` 才启用轮次级采集。直接调试默认不上传。
-
-可用 `--project-config other.yaml` 指定项目配置。传 `--output-dir results` 时，会话目录为 `results/<测试床名>`。同一测试床重复运行时复用该目录，需要隔离旧产物时可指定新的输出根目录。用 `--collect-only -q` 可检查用例收集。
-
-## 批量运行和报告
-
-在 `test_models.dynamic_model.runner` 配置 `test_path`、输出父目录 `output_dir`、测试名 `test_name` 和可选的 `rounds`，然后运行：
-
-```bash
-uv run python -m exfw.models.dynamic.runner
-uv run python -m exfw.models.dynamic.report --task-dir outputs/debug_20261104_143025 --output outputs/debug_20261104_143025/report.xlsx --source local
-```
-
-runner 在配置的输出目录下创建 `测试名_年月日_时分秒` 批次目录，并在终端打印路径。目录同名时会报错以保留已有结果。每个测试床运行一个 pytest 子进程，并行测试床各自使用独立设备。批次目录下有 `task_result.json`，以及按测试床命名的子目录，包含 `session_result.json`、`parsed_results.json`、`main_device_info.json` 和各轮用例产物。报告命令可重复传入 `--serial` 筛选主设备，或通过 `--round` 筛选轮次。
-
-runner 结束时会在本次测试目录生成 `execution_report.html`，可离线查看设备、用例、失败详情及采集、解析、上传状态。需要在运行中或异常中断后更新页面时，可基于已落盘的数据重新生成：
-
-```bash
-uv run python -m exfw.models.dynamic.result.execution_html --task-dir outputs/debug_20261104_143025
-```
-
-HTML 是生成时的快照；整个结果目录一起移动时可保留页面内的相对文件链接。
-
-动态模型默认解析 Trace 和日志；runner 按配置决定是否上报用例结果。无法连接结果服务时，可在 `project.yaml` 中设置：
-
-```yaml
-test_models:
-  dynamic_model:
-    upload:
-      enabled: false
-```
-
-关闭后不会请求服务端 task ID，也不会上传；日志、Trace 等原始产物仍会在本地解析。每台设备的 `parsed_results.json` 保存各轮和用例的解析结果；`session_result.json` 保存用例执行结果、采集产物及解析、上传状态，并记录本地运行 ID。部署网络可用时设为 `true`；不配置该字段时默认启用上报，服务端 task ID 创建失败仍会报错。
-
-离线运行完成后可指定本地结果生成报告：
-
-```bash
-uv run python -m exfw.models.dynamic.report --task-dir outputs/debug_20261104_143025 --output outputs/debug_20261104_143025/report.xlsx --source local
-```
-
-本地报告只包含已配置解析器产生的指标；缺少用例解析结果时会报错。当前未实现安全补传，服务端去重规则需要先确认。
-
-报告结合 runner 本地产物和服务端按 task ID 查询的结果生成；无数据时请检查 runner 输出、session 中的 task ID 和服务端连接。
-
-动态模型采集项由 `src/exfw/models/dynamic/capture/profile.yaml` 配置，解析映射由 `src/exfw/models/dynamic/analyse/profile.yaml` 配置；两者都属于模型内部配置。采集 profile 中 `jank_log` 必须先于其他持续日志启动，radar 重置与采集必须成对配置。
-
-具体日志采集器由动态模型维护；AW 的 `exfw.aw.logcat` 提供采集基类和 `CmdRunner`。动态模型用例使用 `self.tracer` 采集 Trace，通用 pytest 层不再提供 `trace_collector`、`logcat_manager` fixture 或对应基类属性。AW `TraceCollector` 不再是全局单例，同一设备的多个采集器实例需由调用方避免并发采集。
-
-报告生成成功后，会在每个参与报告的设备目录下重新生成 `bd_jank/fluency` 和 `bd_jank/animator`。前者收集发生滑动卡顿用例的 `AppSwipe` Trace，后者收集发生启退动效卡顿用例的 `AppLaunch`、`AppExit` Trace。归档时保留原文件名；遇到重名时追加区分标识。这些是候选 Trace，不代表每个文件都包含卡顿。未找到对应 Trace 时会在终端提示。
-
-归档范围与报告的设备、轮次筛选一致：选中设备的 `bd_jank` 会整体替换，未选中的设备不受影响。复制前先在设备目录中暂存，复制失败会保留旧归档；原始 Trace 不受影响。卡顿判定沿用汇总页的 Counts 分段下标，依赖 BD 数据分段口径一致。
-
-## 代码结构
-
-- `src/exfw/pytest_framework`：通用 pytest 插件、fixture、步骤记录、结果及轮次调度，详见该目录 README。
-- `src/exfw/models/generic`：提供设备操作、AI 和步骤记录的通用用例基类。
-- `src/exfw/models/dynamic`：动态模型插件、用例基类、采集、解析、上报、runner 和报告。
-- `src/exfw/aw`：ADB 设备、日志、Trace、图像识别及键盘等基础能力。
-- `src/exfw/replay`：操作、检查点和回放恢复引擎。
-- `src/exfw/common`：HTTP 和模型客户端等公共能力。
-
-需要模拟键盘点击时，动态模型在调用 `self.keyboard_factory(self.device)` 时初始化键盘助手，默认从用例文件旁的 `resources/keyboard/<device.model>/` 读取 `letter.png`、`digit.png` 或已有的键位坐标 `layout.json`。资源放在其他位置时，可在该测试套的 `conftest.py` 中覆盖 `dynamic_keyboard_resources_dir` fixture（`scope="module"`），返回资源根目录的 `Path`。
-## 运行日志
-
-批量 runner 在批次目录写入 `runner.log`，记录调度和子进程异常退出的诊断。每个测试床子任务目录有一份 `execution.log`，包含框架日志、用例步骤和 pytest 失败堆栈。终端按设备显示进度、当前用例和失败数，结束后按设备列出结果及失败用例。结构化结果保存在 `session_result.json`。
-
-直接执行 pytest 时，终端默认使用原生输出。加 `--log-cli-level=INFO` 可实时查看用例步骤和关键事件，加 `--log-cli-level=DEBUG` 可查看框架细节。`execution.log` 记录 DEBUG 及以上的标准日志和失败阶段由 pytest 捕获的输出。需要保留调试历史时，为每次运行指定不同输出目录。
-
-一个 testbed 对应一个子任务目录；如果其中有多台设备，它们共享该目录。运行日志会单独标记轮次切换和用例开始，失败时记录完整 nodeid。
-
-## uv 安装与环境排查
-
-首次拿到工程后，在工程根目录执行 `uv sync`。uv 会根据项目配置创建 `.venv` 并安装依赖；项目默认使用 Python 3.12，若本机没有合适的 Python，uv 可能需要联网下载。运行手机用例前，还需安装 ADB、连接设备，并确认 `adb devices` 能看到设备。
-
-如果没有安装 uv，可参考 [uv 官方安装说明](https://docs.astral.sh/uv/getting-started/installation/)。Windows PowerShell 的安装命令为：
-
 ```powershell
-powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"
+# 调试一个测试方法，实时看步骤日志
+uv run python -m pytest tests/generic/test_home.py::TestHome::test_return_home --testbed lab_a --log-cli-level=INFO
+
+# 运行整个目录，将整套用例重复两轮
+uv run python -m pytest tests/generic --testbed lab_a --rounds 2
 ```
 
-安装后重新打开终端，执行 `uv --version` 确认，再进入工程根目录运行 `uv sync`。安装命令本身需要访问 uv 的下载地址；无法访问时可按官方说明选择其他安装方式。
+## pytest 常用参数
 
-当前项目默认使用清华 PyPI 镜像。若 `uv sync` 因镜像连接、超时或包下载失败，可以临时指定其他可访问的源重试，例如官方 PyPI：
+| 参数 | 用途与默认行为 |
+| --- | --- |
+| `--project-config PATH` | 指定 YAML 文件。省略时从 pytest 项目根目录向上查找 `project.yaml`。 |
+| `--testbed NAME` | 一次 pytest 选择一个测试床。使用 `GenericCase` 时显式指定，名称对应 YAML 中的键。 |
+| `--output-dir PATH` | 输出父目录，默认 `outputs`。相对路径以项目配置文件所在目录为基准。 |
+| `--rounds N` | 将本次选中的整套用例执行 N 轮，N ≥ 1。省略时执行一遍；显式传 `1` 也会启用轮次生命周期。 |
+| `--log-cli-level=INFO` 或 `DEBUG` | pytest 实时日志级别。INFO 看步骤，DEBUG 看模块细节。 |
+| `--collect-only -q` | 仅列出选中的用例，便于核对目录、类名或测试方法名。 |
 
-```powershell
-uv sync --default-index https://pypi.org/simple
-```
+调试时终端保留 pytest 进度和失败摘要。以 `lab_a` 为例，打开 `outputs/lab_a/execution.log` 可查步骤和失败堆栈，`session_result.json` 会随执行更新。各用例产物位于 `round_001/<用例目录>/` 等轮次目录。重复调试同一测试床会复用会话目录，需要保留两次结果时请指定不同的 `--output-dir`。
 
-该选项只用于本次命令，不会修改 `pyproject.toml`；切换源可能重新解析本地 `uv.lock`。如果仍然失败，请根据报错检查网络、代理、包源权限或 Python 下载地址；依赖构建失败和版本冲突不一定能通过更换镜像解决。项目的 `metric-parser` 使用仓库内 `vendor/metric_parser-2.0.8-py3-none-any.whl`，请确认该文件已完整下载。
+## 工程资料
 
-当前默认开发依赖中的 `weditor` 依赖 Windows 专用的 `pywin32`。Linux 环境可以尝试 `uv sync --no-dev` 不安装开发依赖；Linux 实际运行仍需在目标环境验证。
+- [框架架构图及介绍（PDF）](docs/exfw_architecture_zh.pdf)
+- [通用 pytest 插件与 fixture](src/exfw/pytest_framework/README.md)
+- [设备 AI 操作及模型配置](src/exfw/aw/ai/README.md)
+- [框架回归测试](framework_tests/)随仓库维护，修改框架后可运行 `uv run python -m pytest framework_tests -q`。

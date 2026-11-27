@@ -63,3 +63,5 @@ def test_runner_automatically_generates_report(tmp_path, monkeypatch):
     assert runner.main(['--project-config', str(tmp_path / 'project.yaml')]) == 0
     html = (root / 'execution_report.html').read_text(encoding='utf-8')
     assert '测试执行结果' in html and 'SN' in html
+    assert not (root / 'performance_report.xlsx').exists()
+    assert '跳过性能报告' in (root / 'runner.log').read_text(encoding='utf-8')

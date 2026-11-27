@@ -1,5 +1,7 @@
 test_models:
   dynamic_model:
+    analysis:
+      enabled: true
     upload:
       enabled: false # 本地调试；部署环境需要上报时设为 true
     steps:
@@ -7,9 +9,10 @@ test_models:
       picture_dir: pictures
       filename_max_length: 80
     runner:
-      test_path: tests/debug
+      case_dir: tests/debug
       output_dir: outputs
-      test_name: debug
+      # name: 通知栏复测  # 省略时使用主设备的实际版本号
+      generate_report: true
       rounds: 1
 
 testbeds:

@@ -76,7 +76,7 @@ with self.tracer.collect(self.device.serial, name="AppSwipe1", description="向�
             └── <用例>_loop1_AppSwipe1.pftrace
 ```
 
-未启用多轮时没有 `round_001` 层。Trace 元数据和用例日志清单位于 session 对应用例的 `extensions.dynamic_model`；关闭上传仍会进行本地解析。部分采集器只返回 `None` 并写日志，详细错误可查看 `execution.log`。
+直接运行 pytest 且省略 `--rounds` 时，用例产物仍放在 `round_001`，只执行用例级采集。Trace 元数据和用例日志清单位于 session 对应用例的 `extensions.dynamic_model`。解析开启时会保存本地结果。部分采集器只返回 `None` 并写日志，详细错误可查看 `execution.log`。
 
 ## 扩展采集项
 
@@ -85,5 +85,3 @@ with self.tracer.collect(self.device.serial, name="AppSwipe1", description="向�
 3. 确认 `service.py` 的阶段调用与采集器接口匹配。特殊生命周期需要显式编排：例如 `radar` 的用例开始是 `reset()`、结束才是 `collect()`，不能只加配置名称。
 4. 检查启动顺序、资源冲突、失败清理和产物命名；如需解析，在 `dynamic/analyse/profile.yaml` 配置对应映射，并核对报告是否依赖该结果。
 5. 添加不依赖设备的测试，覆盖阶段顺序、失败和清理；再在目标设备上验证真实命令、权限及产物。
-
-现有状态记录和失败恢复仍有待完善，具体进度见项目 `docs/dynamic_pipeline_refactor_plan.md`。

@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import argparse
+from contextlib import redirect_stderr, redirect_stdout
+from io import StringIO
 import json
 import logging
 import os
@@ -8,7 +10,6 @@ import subprocess
 import sys
 import tempfile
 import time
-from dataclasses import asdict
 from pathlib import Path
 from typing import Any
 
@@ -33,7 +34,7 @@ def main(argv: list[str] | None = None) -> int:
         config_path = args.project_config or find_project_config(Path.cwd())
         runner_config, tasks = load_dynamic_runner_plan(config_path)
     except Exception as error:
-        print(f"[dynamic-runner] 配置解析失败：{error}", file=sys.stderr)
+        print(f"[dynamic-runner] 启动检查失败：{error}", file=sys.stderr)
         return 2
 
     if not tasks:
@@ -56,7 +57,7 @@ def main(argv: list[str] | None = None) -> int:
     ))
     runner_logger.addHandler(handler)
     started_at = time.time()
-    print(f"[dynamic-runner] 开始执行：config={runner_config.config_path}, test_path={runner_config.test_path}, "
+    print(f"[dynamic-runner] 开始执行：config={runner_config.config_path}, case_dir={runner_config.case_dir}, "
           f"output_dir={runner_config.output_dir}, tasks={len(tasks)}", flush=True)
     terminal = Terminal(tasks)
     store = None
@@ -69,6 +70,7 @@ def main(argv: list[str] | None = None) -> int:
         failed = any(result["exit_code"] != 0 for result in results)
         store.finish("failed" if failed else "completed")
         _write_execution_report(runner_config.output_dir, runner_logger)
+        _write_performance_report(runner_config, runner_logger)
         print(f"[dynamic-runner] 执行完成：结果文件：{store.path}", flush=True)
         runner_logger.info("执行完成 result=%s", store.path)
         return 1 if failed else 0
@@ -97,6 +99,44 @@ def _write_execution_report(output_dir, logger):
     except Exception as error:
         logger.exception("生成执行结果页面失败")
         print(f"[dynamic-runner] 执行结果页面生成失败：{error}；详情：{output_dir / 'runner.log'}", file=sys.stderr, flush=True)
+
+
+def _write_performance_report(config: DynamicRunnerConfig, logger: logging.Logger) -> None:
+    if not config.generate_report:
+        return
+    if not config.processing.analysis_enabled:
+        message = "跳过性能报告：本批次已关闭解析"
+    else:
+        from ..report.data.report_dataset import NoReportData
+
+        # 子进程均已退出，将工作表和 Trace 归档明细写入批次日志。
+        details = StringIO()
+        warnings = StringIO()
+        try:
+            from ..report.report_generate import generate_performance_report
+
+            with redirect_stdout(details), redirect_stderr(warnings):
+                path = generate_performance_report(
+                    config.output_dir, config.output_dir / "performance_report.xlsx",
+                    source="local", require_metrics=True,
+                )
+            message = f"性能报告：{path}"
+            if warnings.getvalue():
+                message += "（生成过程有警告，详见 runner.log）"
+        except NoReportData as error:
+            message = f"跳过性能报告：{error}"
+        except Exception as error:
+            logger.exception("生成性能报告失败")
+            print(f"[dynamic-runner] 性能报告生成失败：{error}；详情：{config.output_dir / 'runner.log'}",
+                  file=sys.stderr, flush=True)
+            return
+        finally:
+            if details.tell():
+                logger.info("性能报告生成明细\n%s", details.getvalue().rstrip())
+            if warnings.tell():
+                logger.warning("性能报告生成警告\n%s", warnings.getvalue().rstrip())
+    logger.info(message)
+    print(f"[dynamic-runner] {message}", flush=True)
 
 
 def run_tasks(*, runner_config: DynamicRunnerConfig, tasks: list[DynamicRunnerTask],
@@ -237,7 +277,7 @@ def build_pytest_command(
         "pytest",
         "-p",
         "exfw.models.dynamic.dynamic_pytest.progress_events",
-        str(runner_config.test_path),
+        str(runner_config.case_dir),
         "--project-config",
         str(runner_config.config_path),
         "--testbed",
@@ -248,6 +288,12 @@ def build_pytest_command(
 
     if runner_config.rounds is not None:
         command.extend(["--rounds", str(runner_config.rounds)])
+
+    # pytest 默认解析开启、上传关闭。传入有变化的开关即可。
+    if not runner_config.processing.analysis_enabled:
+        command.append("--dynamic-analysis=false")
+    if runner_config.processing.upload_enabled:
+        command.append("--dynamic-upload=true")
 
     return command
 

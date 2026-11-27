@@ -55,6 +55,7 @@ htmlcov/
 
 # EXFW generated artifacts
 outputs/
+/results/
 output/
 artifacts/
 !/src/exfw/models/ui_adaptation/artifacts/
@@ -69,19 +70,19 @@ bvl/
 
 # Large trace artifacts
 *.pftrace
+*.trace
 
 # Local Claude/session files
 .claude/
 
 # Local scratch scripts
 /test.py
-/outputs
 
 # uv local lock file (team members may use different indexes / permissions)
 uv.lock
 
 # Local/customer test scripts; keep framework code under src/ as the shared part
-tests/
+/tests/
 
 # Backup of the original sandbox-owned Git directory
 /.git-sandbox-backup/

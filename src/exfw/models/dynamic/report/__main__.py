@@ -3,7 +3,7 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 
-from .report_generate import ReportGenerator
+from .report_generate import generate_performance_report
 
 
 def main() -> int:
@@ -34,17 +34,13 @@ def main() -> int:
 
     args = parser.parse_args()
 
-    output_file = Path(args.output)
-    output_file.parent.mkdir(parents=True, exist_ok=True)
-
-    reporter = ReportGenerator()
-    reporter.load_report_data(
-        task_dir=args.task_dir,
+    output_file = generate_performance_report(
+        Path(args.task_dir), Path(args.output),
         serial=args.serial,
         round=args.round,
         source=args.source,
     )
-    reporter.generate_report(output_file=output_file)
+    print(f"性能报告已保存至 {output_file}")
 
     return 0
 

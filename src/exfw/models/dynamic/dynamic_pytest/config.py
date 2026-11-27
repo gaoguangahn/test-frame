@@ -14,14 +14,28 @@ class DynamicModelStepConfig:
 
 
 @dataclass(frozen=True)
+class DynamicProcessingConfig:
+    """动态模型的解析和上传开关。"""
+
+    analysis_enabled: bool = True
+    upload_enabled: bool = False
+
+    def __post_init__(self) -> None:
+        if self.upload_enabled and not self.analysis_enabled:
+            raise ValueError("启用动态模型上传时，必须同时启用解析。")
+
+
+@dataclass(frozen=True)
 class DynamicModelConfig:
     """动态模型 pytest 扩展配置。"""
 
     steps: DynamicModelStepConfig = DynamicModelStepConfig()
-    upload_enabled: bool = True
+    processing: DynamicProcessingConfig = DynamicProcessingConfig()
 
 
-def load_dynamic_model_config(project_config: dict[str, Any]) -> DynamicModelConfig:
+def load_dynamic_model_config(
+    project_config: dict[str, Any], *, processing: DynamicProcessingConfig
+) -> DynamicModelConfig:
     """从项目配置中解析动态模型专属配置。"""
 
     raw_dynamic_config = project_config.get("test_models", {}).get("dynamic_model", {})
@@ -40,7 +54,7 @@ def load_dynamic_model_config(project_config: dict[str, Any]) -> DynamicModelCon
         raise TypeError("配置 test_models.dynamic_model.steps 必须是映射对象。")
 
     return DynamicModelConfig(
-        upload_enabled=_get_upload_enabled(raw_dynamic_config),
+        processing=processing,
         steps=DynamicModelStepConfig(
             screenshot=_get_bool(raw_steps_config, "screenshot", True),
             picture_dir=_get_str(raw_steps_config, "picture_dir", "pictures"),
@@ -49,13 +63,21 @@ def load_dynamic_model_config(project_config: dict[str, Any]) -> DynamicModelCon
     )
 
 
-def _get_upload_enabled(config: dict[str, Any]) -> bool:
-    upload = config.get("upload", {})
-    if not isinstance(upload, dict):
-        raise TypeError("配置 test_models.dynamic_model.upload 必须是映射对象。")
-    enabled = upload.get("enabled", True)
+def load_runner_processing_config(config: dict[str, Any]) -> DynamicProcessingConfig:
+    defaults = DynamicProcessingConfig()
+    return DynamicProcessingConfig(
+        analysis_enabled=_get_stage_enabled(config, "analysis", defaults.analysis_enabled),
+        upload_enabled=_get_stage_enabled(config, "upload", defaults.upload_enabled),
+    )
+
+
+def _get_stage_enabled(config: dict[str, Any], stage: str, default: bool) -> bool:
+    stage_config = config.get(stage, {})
+    if not isinstance(stage_config, dict):
+        raise TypeError(f"配置 test_models.dynamic_model.{stage} 必须是映射对象。")
+    enabled = stage_config.get("enabled", default)
     if not isinstance(enabled, bool):
-        raise TypeError("配置 test_models.dynamic_model.upload.enabled 必须是布尔值。")
+        raise TypeError(f"配置 test_models.dynamic_model.{stage}.enabled 必须是布尔值。")
     return enabled
 
 

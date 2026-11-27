@@ -13,6 +13,11 @@ def load_local_results(task: DynamicReportTask, selected_round: int | None) -> l
         return []
     if not isinstance(data, dict) or not isinstance(data.get("rounds"), list):
         return []
+    dynamic_run = (task.session_data.get("extensions") or {}).get("dynamic_model") or {}
+    run_id = dynamic_run.get("local_run_id")
+    if run_id and data.get("local_run_id") != run_id:
+        # 调试复用目录时，旧解析结果不能与新会话的采集数据混用。
+        return []
     cases = {(case.get("round"), case.get("case_id")): case for case in iter_session_cases(task.session_data)}
     results = []
     for round_data in data["rounds"]:

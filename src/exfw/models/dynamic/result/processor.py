@@ -11,23 +11,31 @@ from exfw.models.dynamic.upload.service import DynamicUploadService
 
 
 class DynamicResultProcessor:
-    def __init__(self, output_dir, session_store, max_workers=2, parse_max_workers=8, *, upload_enabled=True, local_run_id=None):
+    def __init__(
+        self, output_dir, session_store, max_workers=2, parse_max_workers=8,
+        *, analysis_enabled=True, upload_enabled=False, local_run_id=None,
+    ):
+        if upload_enabled and not analysis_enabled:
+            raise ValueError("启用动态模型上传时，必须同时启用解析。")
         self._logger = logging.getLogger("exfw.dynamic.result")
         self.local_run_id = local_run_id or uuid4().hex
         self._session = session_store
-        self._parsed = ParsedResultStore(output_dir, self.local_run_id)
-        self._executor = ThreadPoolExecutor(max_workers=max(1, max_workers), thread_name_prefix="case-result-reporter")
-        self._parse_executor = ThreadPoolExecutor(max_workers=max(1, parse_max_workers), thread_name_prefix="artifact-parser")
-        try:
-            self._analysis = AnalysisService(self._parse_executor)
-            self._upload = DynamicUploadService() if upload_enabled else None
-        except Exception:
-            self._executor.shutdown(wait=True)
-            self._parse_executor.shutdown(wait=True)
-            raise
         self._states = {}
         self._lock = RLock()
         self._closed = False
+        self._parsed = self._executor = self._parse_executor = self._analysis = self._upload = None
+        if not analysis_enabled:
+            return
+
+        self._parsed = ParsedResultStore(output_dir, self.local_run_id)
+        self._executor = ThreadPoolExecutor(max_workers=max(1, max_workers), thread_name_prefix="case-result-reporter")
+        try:
+            self._parse_executor = ThreadPoolExecutor(max_workers=max(1, parse_max_workers), thread_name_prefix="artifact-parser")
+            self._analysis = AnalysisService(self._parse_executor)
+            self._upload = DynamicUploadService() if upload_enabled else None
+        except Exception:
+            self.shutdown()
+            raise
 
     def _update(self, context, changes):
         key = (context["round"], context.get("case_id") or "__round_logs__")
@@ -46,8 +54,10 @@ class DynamicResultProcessor:
             raise RuntimeError("动态结果处理器已关闭")
         context = dict(task_context)
         self._update(context, {"capture": capture_status or {"status": "unknown"},
-                               "analysis": {"status": "pending"},
+                               "analysis": {"status": "pending" if self._executor else "disabled"},
                                "upload": {"status": "pending" if self._upload else "disabled"}})
+        if self._executor is None:
+            return None
         return self._executor.submit(copy_context().run, self._process, context, log_path, trace_path, brand)
 
     def _process(self, context, log_path, trace_path, brand):
@@ -83,7 +93,7 @@ class DynamicResultProcessor:
 
     def record_capture_failure(self, task_context, error):
         self._update(dict(task_context), {"capture": {"status": "failed", "error": str(error)},
-                    "analysis": {"status": "not_run"},
+                    "analysis": {"status": "not_run" if self._executor else "disabled"},
                     "upload": {"status": "not_run" if self._upload else "disabled"}})
 
     def summary(self):
@@ -99,7 +109,9 @@ class DynamicResultProcessor:
         if self._closed:
             return
         self._closed = True
-        self._executor.shutdown(wait=wait)
-        self._parse_executor.shutdown(wait=wait)
+        if self._executor is not None:
+            self._executor.shutdown(wait=wait)
+        if self._parse_executor is not None:
+            self._parse_executor.shutdown(wait=wait)
         if self._upload is not None:
             self._upload.close()

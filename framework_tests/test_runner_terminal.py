@@ -97,7 +97,7 @@ def test_runner_two_subprocesses_and_final_failures(tmp_path):
     (tmp_path / "conftest.py").write_text('pytest_plugins = ["exfw.pytest_framework.plugin"]\n', encoding="utf-8")
     (tmp_path / "test_case.py").write_text('def test_bad(): assert False\n', encoding="utf-8")
     out = tmp_path / 'out'
-    config = DynamicRunnerConfig(tmp_path / 'project.yaml', tmp_path, tmp_path / 'test_case.py', out, 2)
+    config = DynamicRunnerConfig(tmp_path / 'project.yaml', tmp_path, tmp_path, out, 2)
     tasks = [DynamicRunnerTask('one', 'A', out / 'one'), DynamicRunnerTask('two', 'B', out / 'two')]
     terminal = Terminal(tasks, io.StringIO())
     results = run_tasks(runner_config=config, tasks=tasks, terminal=terminal)

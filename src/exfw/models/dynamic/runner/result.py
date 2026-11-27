@@ -7,8 +7,9 @@ class TaskResultStore:
     def __init__(self, config, tasks, started_at):
         self.path = config.output_dir / "task_result.json"
         self.data = {
-            "config_path": str(config.config_path), "test_path": str(config.test_path),
+            "config_path": str(config.config_path), "case_dir": str(config.case_dir),
             "output_dir": ".", "rounds": config.rounds,
+            "model": config.model, "system_version": config.system_version,
             "started_at": started_at, "stopped_at": None, "duration_seconds": None,
             "status": "running", "summary": {},
             "tasks": [{"testbed": task.testbed_name, "main_serial": task.main_serial,

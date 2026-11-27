@@ -1,14 +1,15 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 import re
 from typing import Any
 
 from exfw.project_config import load_project_config, resolve_project_path
 from exfw.pytest_framework.core.artifacts import build_session_output_dir
 from exfw.pytest_framework.core.config_loader import load_testbed_devices
+from ..dynamic_pytest.config import DynamicProcessingConfig, load_runner_processing_config
+from .batch import batch_directory, common_main_build
 
 
 @dataclass(frozen=True)
@@ -17,9 +18,13 @@ class DynamicRunnerConfig:
 
     config_path: Path
     project_root: Path
-    test_path: Path
+    case_dir: Path
     output_dir: Path
     rounds: int | None = None
+    processing: DynamicProcessingConfig = DynamicProcessingConfig()
+    generate_report: bool = True
+    model: str = ""
+    system_version: str = ""
 
 
 @dataclass(frozen=True)
@@ -40,26 +45,6 @@ def load_dynamic_runner_plan(
     project_config = load_project_config(resolved_config_path)
     project_root = resolved_config_path.parent
 
-    runner_config = _load_runner_config(
-        project_config=project_config,
-        project_root=project_root,
-        config_path=resolved_config_path,
-    )
-
-    tasks = _load_runner_tasks(
-        project_config=project_config,
-        runner_output_dir=runner_config.output_dir,
-    )
-
-    return runner_config, tasks
-
-
-def _load_runner_config(
-    *,
-    project_config: dict[str, Any],
-    project_root: Path,
-    config_path: Path,
-) -> DynamicRunnerConfig:
     test_models = project_config.get("test_models") or {}
 
     if not isinstance(test_models, dict):
@@ -75,53 +60,74 @@ def _load_runner_config(
     if not isinstance(runner_config, dict):
         raise TypeError("配置中的 test_models.dynamic_model.runner 必须是映射对象。")
 
-    raw_test_path = runner_config.get("test_path", "tests/dynamic")
-    if not isinstance(raw_test_path, str) or not raw_test_path.strip():
-        raise ValueError("test_models.dynamic_model.runner.test_path 必须是非空字符串。")
+    if "test_path" in runner_config:
+        raise ValueError("请将 runner.test_path 改为 runner.case_dir，并指定用例目录。")
+    raw_case_dir = runner_config.get("case_dir", "tests/dynamic")
+    if not isinstance(raw_case_dir, str) or not raw_case_dir.strip():
+        raise ValueError("runner.case_dir 必须是非空的用例目录路径。")
+    case_dir = resolve_project_path(project_root, raw_case_dir)
+    if not case_dir.is_dir():
+        raise ValueError(f"runner.case_dir 必须指向已存在的用例目录：{case_dir}")
 
-    raw_output_dir = runner_config.get("output_dir")
+    raw_output_dir = runner_config.get("output_dir", "outputs")
     if not isinstance(raw_output_dir, str) or not raw_output_dir.strip():
-        raise ValueError("必须配置 test_models.dynamic_model.runner.output_dir。")
+        raise ValueError("test_models.dynamic_model.runner.output_dir 必须是非空路径。")
 
-    test_name = runner_config.get("test_name")
-    if (not isinstance(test_name, str) or not test_name.strip()
-            or test_name != test_name.strip() or re.search(r'[<>:"/\\|?*\x00-\x1f]', test_name)
-            or test_name in (".", "..") or test_name.endswith(".")):
-        raise ValueError("test_models.dynamic_model.runner.test_name 必须是有效的目录名称。")
+    if "test_name" in runner_config:
+        raise ValueError("runner.test_name 已更名为可选的 runner.name，删除该项可使用设备版本号。")
+    name = runner_config.get("name")
+    if name is not None and (
+        not isinstance(name, str) or not name.strip() or name != name.strip()
+        or re.search(r'[<>:"/\\|?*\x00-\x1f]', name) or name.endswith(".")
+        or PureWindowsPath(name).is_reserved()
+    ):
+        raise ValueError("test_models.dynamic_model.runner.name 必须是有效的目录名称。")
+
+    generate_report = runner_config.get("generate_report", True)
+    if not isinstance(generate_report, bool):
+        raise TypeError("test_models.dynamic_model.runner.generate_report 必须是布尔值。")
 
     rounds = runner_config.get("rounds")
     if rounds is not None:
         if not isinstance(rounds, int) or rounds < 1:
             raise ValueError("test_models.dynamic_model.runner.rounds 必须为空或大于等于 1 的整数。")
 
-    return DynamicRunnerConfig(
-        config_path=config_path,
+    processing = load_runner_processing_config(dynamic_model_config)
+    main_devices = _load_main_devices(project_config)
+    model, version = common_main_build(main_devices)
+    output_dir = batch_directory(resolve_project_path(project_root, raw_output_dir), model, version, name)
+    config = DynamicRunnerConfig(
+        config_path=resolved_config_path,
         project_root=project_root,
-        test_path=resolve_project_path(project_root, raw_test_path),
-        output_dir=resolve_project_path(project_root, raw_output_dir) / f"{test_name}_{datetime.now():%Y%m%d_%H%M%S}",
+        case_dir=case_dir,
+        output_dir=output_dir,
         rounds=rounds,
+        processing=processing,
+        generate_report=generate_report,
+        model=model,
+        system_version=version,
     )
+    return config, [
+        DynamicRunnerTask(bed, serial, output_dir / bed)
+        for bed, serial in main_devices.items()
+    ]
 
 
-def _load_runner_tasks(
-    *,
-    project_config: dict[str, Any],
-    runner_output_dir: Path,
-) -> list[DynamicRunnerTask]:
+def _load_main_devices(project_config: dict[str, Any]) -> dict[str, str]:
     testbeds = project_config.get("testbeds")
 
     if not isinstance(testbeds, dict) or not testbeds:
         raise ValueError("配置中必须包含非空 testbeds 映射。")
 
-    tasks: list[DynamicRunnerTask] = []
-    seen_output_names = {"runner.log", "task_result.json", "execution_report.html"}
+    main_devices = {}
+    seen_output_names = {"runner.log", "task_result.json", "execution_report.html", "performance_report.xlsx"}
     assigned_serials: dict[str, str] = {}
 
     for testbed_name in testbeds:
         if not isinstance(testbed_name, str) or not testbed_name:
             raise ValueError("testbeds 的 key 必须是非空字符串。")
 
-        output_dir = build_session_output_dir(runner_output_dir, testbed_name)
+        output_dir = build_session_output_dir(Path(), testbed_name)
         name_key = output_dir.name.casefold()
         if name_key in seen_output_names:
             raise ValueError(f"测试床输出目录名称冲突：{testbed_name}")
@@ -137,12 +143,6 @@ def _load_runner_tasks(
                     f"并行测试床 {assigned_serials[spec.serial]} 和 {testbed_name} 使用了同一设备：{spec.serial}"
                 )
             assigned_serials[spec.serial] = testbed_name
-        tasks.append(
-            DynamicRunnerTask(
-                testbed_name=testbed_name,
-                main_serial=main.serial,
-                output_dir=output_dir,
-            )
-        )
+        main_devices[testbed_name] = main.serial
 
-    return tasks
+    return main_devices

@@ -24,6 +24,10 @@ from .data_transformer import (
 )
 
 
+class NoReportData(ValueError):
+    """当前筛选范围内没有可用于生成性能报告的数据。"""
+
+
 def build_report_dataset(
     *,
     runner_output_dir: str,
@@ -48,7 +52,7 @@ def build_report_dataset(
     )
 
     if not tasks:
-        raise ValueError("未发现符合条件的 dynamic runner 子任务。")
+        raise NoReportData("未发现符合条件的 dynamic runner 子任务。")
 
     all_case_results: list[dict[str, Any]] = []
     trace_records_list: list[list[dict[str, Any]]] = []
@@ -81,7 +85,7 @@ def build_report_dataset(
         all_case_results.extend(case_results)
 
     if not all_case_results:
-        raise ValueError("没有可用于生成性能报告的解析数据。")
+        raise NoReportData("没有可用于生成性能报告的解析数据。")
 
     trace_records = merge_trace_records(trace_records_list)
     case_records = merge_case_records(case_records_list)
