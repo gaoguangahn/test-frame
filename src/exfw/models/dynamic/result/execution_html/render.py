@@ -119,7 +119,7 @@ def generate_execution_html(task_dir):
     for device in data.devices:
         c = Counter(str(case.get("outcome") or "pending") for case in device.cases)
         info = "" if device.session is not None else '<span class="muted">结果尚不可用</span>'
-        links = ''.join(local_link(data.root, device.directory / name if device.directory else None, title) for name, title in (("execution.log", "运行日志"), ("pytest-output.log", "pytest 输出")))
+        links = local_link(data.root, device.directory / "execution.log" if device.directory else None, "运行日志")
         device_rows.append(f'<tr><td><strong>{h(device.serial)}</strong><br><span class="muted">{h(device.testbed)}</span></td><td>{badge(device.status)} {info}</td><td>{c["passed"]}</td><td class="red-number">{c["failed"]}</td><td>{c["skipped"]}</td><td>{h(fmt_duration(device.task.get("duration_seconds")))}</td><td><div class="file-list">{links or "—"}</div></td></tr>')
     case_rows = []
     for device, case in all_cases:

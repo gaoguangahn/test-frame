@@ -122,7 +122,7 @@ class LogParserDispatcher:
             return []
 
         if not log_files:
-            self.logger.info("未发现可解析日志文件：path=%s", log_path)
+            self.logger.debug("未发现可解析日志文件：path=%s", log_path)
             return []
 
         matched_log_files = []
@@ -137,7 +137,7 @@ class LogParserDispatcher:
                 skipped_log_files.append(log_file)
 
         if not matched_log_files:
-            self.logger.info(
+            self.logger.debug(
                 "未发现可解析日志文件：path=%s, total=%s, skipped=%s",
                 log_path,
                 len(log_files),
@@ -145,7 +145,7 @@ class LogParserDispatcher:
             )
             return []
 
-        self.logger.info("开始解析 Log：path=%s, count=%s", log_path, len(log_files))
+        self.logger.debug("开始解析 Log：path=%s, count=%s", log_path, len(log_files))
 
         future_to_file = {
             self._executor.submit(copy_context().run, self.parse_file, log_file, brand): log_file

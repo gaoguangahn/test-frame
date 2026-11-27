@@ -166,7 +166,7 @@ class TraceParserDispatcher:
             )
 
         if skipped_trace_files:
-            self.logger.info(
+            self.logger.debug(
                 "已跳过未匹配指标的 Trace 文件：count=%s", len(skipped_trace_files)
             )
 
@@ -179,7 +179,7 @@ class TraceParserDispatcher:
             )
             return []
 
-        self.logger.info(
+        self.logger.debug(
             "开始解析 Trace：path=%s, total=%s, matched_files=%s, matched_metrics=%s, skipped=%s",
             trace_path,
             len(trace_files),
@@ -293,7 +293,7 @@ class TraceParserDispatcher:
 
             result.update(analysis_result)
 
-            self.logger.info(
+            self.logger.debug(
                 "Trace 解析完成：file=%s, metric=%s, success=%s",
                 trace_file,
                 metric,

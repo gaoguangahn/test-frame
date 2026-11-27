@@ -107,6 +107,25 @@ def test_runner_exception_persists_interrupted_status_and_logs(tmp_path, monkeyp
     assert 'runner test error' in capsys.readouterr().err
 
 
+def test_child_startup_error_writes_runner_diagnostics(tmp_path, monkeypatch, capsys):
+    import exfw.models.dynamic.runner.main as runner
+
+    project = tmp_path / "project.yaml"
+    project.write_text("testbeds: []\n", encoding="utf-8")
+    (tmp_path / "conftest.py").write_text('pytest_plugins = ["exfw.pytest_framework.plugin"]\n', encoding="utf-8")
+    case = tmp_path / "test_case.py"
+    case.write_text("def test_ok(): pass\n", encoding="utf-8")
+    root = tmp_path / "run"
+    config = DynamicRunnerConfig(project, tmp_path, case, root)
+    task = DynamicRunnerTask("lab", "SN", root / "lab")
+    monkeypatch.setattr(runner, "load_dynamic_runner_plan", lambda _: (config, [task]))
+
+    assert runner.main(["--project-config", str(project)]) == 1
+    assert "testbeds 必须是映射对象" in (root / "runner.log").read_text(encoding="utf-8")
+    assert "runner.log" in capsys.readouterr().out
+    assert not list(task.output_dir.glob("*.log"))
+
+
 def test_existing_output_directory_is_not_overwritten(tmp_path, monkeypatch):
     import exfw.models.dynamic.runner.main as runner
     root = tmp_path / 'same_second'

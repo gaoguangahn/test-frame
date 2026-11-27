@@ -26,8 +26,7 @@ def test_logger(request: pytest.FixtureRequest) -> logging.Logger:
     """
     返回当前测试用例专属的 Logger。
 
-    前提：pytest_configure 已完成 configure_logging()，
-    所以该 Logger 会继承 exfw 的 Handler 配置。
+    日志交给本次会话统一收集。
     """
     logger_name = _logger_name_from_nodeid(request.node.nodeid)
 

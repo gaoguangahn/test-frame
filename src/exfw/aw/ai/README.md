@@ -10,7 +10,7 @@
 
 `act` 和 `explore` 的模型调用都使用 `exfw.aw.ai.runtime.loop` 的 DEBUG 日志。在测试床目录的 `execution.log` 里可按步骤查看工具名和参数。模型返回公开文本 `content` 时，同一步会多一行“模型说明”。文本输入工具的 `text` 参数只记录字符数。
 
-直接运行 pytest 时，加 `--exfw-console-log` 即可在当前终端实时查看 DEBUG 及以上的框架日志，包括 AI 工具调用和模型说明。某次运行要关闭 AI 步骤日志，可以加 `--log-disable=exfw.aw.ai.runtime.loop`。
+直接运行 pytest 时，加 `--log-cli-level=DEBUG` 可实时查看 AI 工具调用、模型说明等框架日志。某次运行要关闭 AI 步骤日志，可以加 `--log-disable=exfw.aw.ai.runtime.loop`。
 
 ## act 回放
 

@@ -131,11 +131,11 @@ uv run python -m exfw.models.dynamic.report --task-dir outputs/debug_20261104_14
 需要模拟键盘点击时，动态模型在调用 `self.keyboard_factory(self.device)` 时初始化键盘助手，默认从用例文件旁的 `resources/keyboard/<device.model>/` 读取 `letter.png`、`digit.png` 或已有的键位坐标 `layout.json`。资源放在其他位置时，可在该测试套的 `conftest.py` 中覆盖 `dynamic_keyboard_resources_dir` fixture（`scope="module"`），返回资源根目录的 `Path`。
 ## 运行日志
 
-批量 runner 在批次目录写入 `runner.log`。每个测试床的子目录包含 `execution.log` 和 `pytest-output.log`。交互式终端按主设备刷新用例进度、当前用例和失败数，非交互式终端逐行输出。全部任务结束后汇总用例结果及失败清单。任务异常时会显示 pytest 输出路径。`execution.log` 包含框架和用例的详细日志，`pytest-output.log` 保存子进程合并后的 stdout/stderr 和 pytest 终端报告。会话结果保存在 `session_result.json`。
+批量 runner 在批次目录写入 `runner.log`，记录调度和子进程异常退出的诊断。每个测试床子任务目录有一份 `execution.log`，包含框架日志、用例步骤和 pytest 失败堆栈。终端按设备显示进度、当前用例和失败数，结束后按设备列出结果及失败用例。结构化结果保存在 `session_result.json`。
 
-直接执行 pytest 时，终端默认保留 pytest 原生输出，`execution.log` 保存框架运行日志；需要在终端实时查看框架日志时可加 `--exfw-console-log`。`pytest-output.log` 保存 pytest 终端报告。直接运行时，`-s` 下用例或第三方库直接写入 stdout/stderr 的内容不保证进入该文件；默认捕获下失败报告中展示的捕获内容会随报告保存。日志文件每次运行覆盖，请为需要保留的运行指定不同输出目录。
+直接执行 pytest 时，终端默认使用原生输出。加 `--log-cli-level=INFO` 可实时查看用例步骤和关键事件，加 `--log-cli-level=DEBUG` 可查看框架细节。`execution.log` 记录 DEBUG 及以上的标准日志和失败阶段由 pytest 捕获的输出。需要保留调试历史时，为每次运行指定不同输出目录。
 
-一个 testbed 对应一个子任务目录；如果其中有多台设备，它们共享该目录。用例上下文中的日志包含轮次和完整 nodeid，后台解析与上传任务会延续提交时的上下文。
+一个 testbed 对应一个子任务目录；如果其中有多台设备，它们共享该目录。运行日志会单独标记轮次切换和用例开始，失败时记录完整 nodeid。
 
 ## uv 安装与环境排查
 

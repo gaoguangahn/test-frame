@@ -86,7 +86,8 @@ class TraceAnalysis:
                 if not analyse_result.success:
                     error = analyse_result.error or "Trace 解析失败"
                     self.logger.warning(
-                        "Trace 解析失败: metric=%s, error=%s",
+                        "Trace 解析失败: file=%s, metric=%s, error=%s",
+                        trace_file,
                         metric,
                         error,
                     )
@@ -95,10 +96,6 @@ class TraceAnalysis:
 
                 result["success"] = True
                 result["data"] = self._serialize_data(analyse_result.data)
-                self.logger.info(
-                    "Trace 解析成功: trace=%s, metric=%s", trace_file, metric
-                )
-
                 return result
 
         except TypeError as error:

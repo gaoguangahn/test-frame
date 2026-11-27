@@ -65,10 +65,6 @@ class RoundSchedulerPlugin:
                         if session.shouldstop:
                             break
 
-                        self._logger.info(
-                            "执行测试：round=%03d, case=%s", round_no, item.nodeid
-                        )
-
                         # 让报告、Junit XML 等产物能区分当前轮次。
                         item.user_properties = [
                             property_

@@ -137,6 +137,7 @@ class Terminal:
             # 进度事件已经确认的失败，即使没写入 session 也应列出。
             failed_cases = dict.fromkeys(state.failures)
             task_dir = Path(output_dir) / result["output_dir"]
+            execution_log = task_dir / "execution.log"
             try:
                 data = json.loads((task_dir / "session_result.json").read_text(encoding="utf-8"))
                 summary = data.get("summary") or {}
@@ -151,7 +152,9 @@ class Terminal:
                 for phase in ("capture", "analysis", "upload"):
                     counts = processing.get(phase, {})
                     if counts.get("failed") or counts.get("partial"):
-                        print(f"  {phase} 处理异常: {json.dumps(counts, ensure_ascii=False)}", file=self.stream)
+                        failed = counts.get("failed", 0)
+                        partial = counts.get("partial", 0)
+                        print(f"  {phase} 处理异常，失败 {failed}，部分完成 {partial}；详情 {execution_log}", file=self.stream)
                 if data.get("extensions", {}).get("dynamic_model", {}).get("processing_error"):
                     print("  解析或上传收尾异常，请查看运行日志", file=self.stream)
             except (OSError, ValueError, TypeError, AttributeError):
@@ -162,5 +165,10 @@ class Terminal:
                     print(f"  第 {round_no} 轮  {nodeid}", file=self.stream)
             if result["exit_code"]:
                 label = "pytest 退出状态" if result.get("status") == "failed" and failed_cases else "pytest 任务退出状态"
-                print(f"  {label}: {result['exit_code']}；详情: {task_dir / 'pytest-output.log'}", file=self.stream)
+                details = (
+                    execution_log
+                    if execution_log.is_file() and result.get("status") != "interrupted"
+                    else Path(output_dir) / "runner.log"
+                )
+                print(f"  {label}: {result['exit_code']}；详情: {details}", file=self.stream)
         self.stream.flush()
