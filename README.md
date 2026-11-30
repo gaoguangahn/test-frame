@@ -23,7 +23,7 @@ uv run python --version
 powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"
 ```
 
-项目默认使用清华 PyPI 镜像。遇到包源连接或下载错误时，可用 `uv sync --default-index https://pypi.org/simple` 临时切到官方源。本地依赖 `metric-parser` 来自仓库的 [vendor 目录](vendor/)。仅运行测试时，也可用 `uv sync --no-dev` 跳过含 Windows 专用依赖的开发工具。
+项目默认使用清华 PyPI 镜像。遇到包源连接或下载错误时，可用 `uv sync --default-index https://pypi.org/simple` 临时切到官方源。仅运行测试时，可用 `uv sync --no-dev` 跳过含 Windows 专用依赖的开发工具，后续启动命令相应使用 `uv run --no-dev`。本地依赖 `metric-parser` 来自[仓库的 vendor 目录](vendor/)。
 
 运行手机用例前，安装 Android SDK Platform-Tools，将 `adb` 加入 PATH，在手机上开启 USB 调试并授权。执行 `adb devices`，确认目标序列号旁显示 `device`。
 
@@ -40,7 +40,7 @@ testbeds:
         driver: adb
 ```
 
-`name` 是设备在用例中的角色，`model` 可选。通用设备用例通过 `self.device` 访问 `main` 或测试床内唯一的设备；多设备用例可以使用 `self.devices["角色名"]`。某个角色连接失败时，框架记录原因，用例访问该角色时才报错。
+`name` 是设备在用例中的角色，`model` 可选。通用设备用例通过 `self.device` 访问 `main` 或测试床内唯一的设备。多设备用例可以使用 `self.devices["角色名"]`。某个角色连接失败时，框架记录原因，用例访问该角色时才报错。
 
 ## 运行第一条设备用例
 
@@ -81,7 +81,7 @@ uv run python -m pytest tests/generic --testbed lab_a --rounds 2
 | `--output-dir PATH` | 输出父目录，默认 `outputs`。相对路径以项目配置文件所在目录为基准。 |
 | `--rounds N` | 将本次选中的整套用例执行 N 轮，N ≥ 1。省略时执行一遍；显式传 `1` 也会启用轮次生命周期。 |
 | `--log-cli-level=INFO` 或 `DEBUG` | pytest 实时日志级别。INFO 看步骤，DEBUG 看模块细节。 |
-| `--collect-only -q` | 仅列出选中的用例，便于核对目录、类名或测试方法名。 |
+| `--collect-only -q` | 仅列出选中的用例，便于核对目录、类名或测试方法名。收集检查时请省略 `--rounds`。 |
 
 调试时终端保留 pytest 进度和失败摘要。以 `lab_a` 为例，打开 `outputs/lab_a/execution.log` 可查步骤和失败堆栈，`session_result.json` 会随执行更新。各用例产物位于 `round_001/<用例目录>/` 等轮次目录。重复调试同一测试床会复用会话目录，需要保留两次结果时请指定不同的 `--output-dir`。
 
@@ -90,4 +90,4 @@ uv run python -m pytest tests/generic --testbed lab_a --rounds 2
 - [框架架构图及介绍（PDF）](docs/exfw_architecture_zh.pdf)
 - [通用 pytest 插件与 fixture](src/exfw/pytest_framework/README.md)
 - [设备 AI 操作及模型配置](src/exfw/aw/ai/README.md)
-- [框架回归测试](framework_tests/)随仓库维护，修改框架后可运行 `uv run python -m pytest framework_tests -q`。
+- 修改框架后可运行 `uv run python -m pytest framework_tests -q`。[框架回归测试](framework_tests/)
