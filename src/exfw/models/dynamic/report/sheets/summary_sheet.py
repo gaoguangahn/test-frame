@@ -1132,14 +1132,12 @@ class SummarySheet:
         ):
             use_start_exit_standard = unit == "千小时" and action == "启退"
             for metric, count, standard in metrics:
-                if multiplier == 100 and total == 0:
+                if total <= 0 or denominator <= 0:
                     value = label = "-"
-                elif counts:
+                else:
                     value, label = _gen_count_and_label2(
                         count, denominator, multiplier=multiplier
                     )
-                else:
-                    value = label = 0
                 rows.append(
                     {
                         "测试场景": scene,
