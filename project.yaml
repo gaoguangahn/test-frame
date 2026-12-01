@@ -16,10 +16,10 @@ test_models:
       rounds: 1
 
 testbeds:
-  AU4X016902000148:
+  ASPS015928000498:
     devices:
       - name: main
-        serial: AU4X016902000148
+        serial: ASPS015928000498
         model: PMN-AN10
         driver: adb
 

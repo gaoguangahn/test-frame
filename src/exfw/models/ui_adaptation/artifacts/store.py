@@ -12,10 +12,10 @@ from .dedup import ScreenshotDeduplicator
 
 
 class InspectionArtifacts:
-    def __init__(self, case_dir: Path, package: str, serial: str, notes: str, goals: tuple[str, ...]):
+    def __init__(self, case_dir: Path, package: str, serial: str, goals: tuple[str, ...]):
         self.case_dir = case_dir
-        self.goals = [{"goal": goal, "status": "pending", "observations": []} for goal in goals]
-        self.data = {"package": package, "serial": serial, "notes": notes, "goals": self.goals}
+        self.goals = [{"goal": goal, "status": "pending", "observations": [], "turns": []} for goal in goals]
+        self.data = {"package": package, "serial": serial, "status": "running", "goals": self.goals}
         self._staging = case_dir / f".screens-{uuid4().hex}"
         self._screenshots: list[list[tuple[dict, Path]]] = [[] for _ in goals]
         self._archive_dirs = {"valid": case_dir / "screens", "invalid": case_dir / "invalid_screens"}
@@ -37,7 +37,7 @@ class InspectionArtifacts:
         for directory in self._archive_dirs.values():
             directory.mkdir(exist_ok=True)
         for goal, screenshots in zip(self.goals, self._screenshots):
-            self._archive_goal(goal.get("turns", []), screenshots)
+            self._archive_goal(goal["turns"], screenshots)
         if self._staging.exists():
             self._staging.rmdir()
         self._remove_stale_screenshots()

@@ -188,7 +188,7 @@ class AgentLoop:
         requested = time.monotonic()
         try:
             turn = self.model.complete(
-                history.final_summary_request("当前目标已停止。只写供后续目标复用的本目标交接记录。\n" + prompt),
+                history.final_summary_request("当前任务已停止。请总结本次探索的实际进度。\n" + prompt),
                 definitions, timeout=timeout, tool_choice="none",
             )
         except AgentError as exc:

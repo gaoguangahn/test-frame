@@ -6,7 +6,7 @@ CONTROL_SIMILARITY_THRESHOLD = 0.94
 
 
 class ScreenshotDeduplicator:
-    """每个目标使用一个实例，由调用方登记可作为代表的图片。"""
+    """由调用方登记当前目标的代表图片。"""
 
     def __init__(self) -> None:
         self._representatives: list[tuple[ControlSnapshot, str]] = []

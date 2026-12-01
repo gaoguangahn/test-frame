@@ -180,7 +180,7 @@ class DeviceTools:
         elif name == "click" and control is not None:
             self.device.click(point=_center(control))
         elif name == "long_click" and control is not None:
-            self.device.long_click(point=_center(control))
+            self.device.long_click(point=_center(control), duration=2.0)
         elif name == "input_text" and control is not None:
             obj = self.device.find_element(**control.selector)
             if obj is None or obj.count != 1:
@@ -212,10 +212,8 @@ class DeviceTools:
         width, height = self.shot.size
         if not (0 <= x < width and 0 <= y < height):
             raise TargetUnavailable("点击坐标超出截图范围")
-        live = self.read_current()
-        if live != self.current:
-            raise TargetUnavailable("截图之后页面已变化，请重新截图")
-        px, py = x * live.size[0] // width, y * live.size[1] // height
+        screen_width, screen_height = self.current.size
+        px, py = x * screen_width // width, y * screen_height // height
         self.device.click(point=(px, py))
 
     def read_current(self) -> Screen:

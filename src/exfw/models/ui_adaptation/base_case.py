@@ -1,6 +1,6 @@
 """在一个 pytest 用例内巡检一个应用。"""
 
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping, Sequence
 
 import pytest
 
@@ -12,7 +12,7 @@ from .exploration.runner import run_inspection
 
 
 class UiAdaptationCase(BaseTestCase):
-    """子类定义同类应用共用的巡检目标，每个测试方法指定一个应用。"""
+    """子类定义同类应用共用的目标，各测试方法可指定自己的目标。"""
 
     inspection_goals: tuple[str, ...] = ()
     devices: Mapping[str, AdbDriver]
@@ -57,14 +57,13 @@ class UiAdaptationCase(BaseTestCase):
         self,
         package: str,
         *,
-        notes: str = "",
+        goals: Sequence[str] | None = None,
         model: str | None = None,
         max_turns: int = 100,
         timeout: float = 180,
     ) -> list[AgentResult]:
-        """按顺序完成应用巡检，max_turns 和 timeout 分别用于每个目标。"""
+        """按顺序执行目标，每个目标使用独立的轮数和超时预算。"""
         return run_inspection(
-            self.ai, package, self.inspection_goals, self.case_artifacts.case_dir,
-            notes=notes, model=model,
-            max_turns=max_turns, timeout=timeout,
+            self.ai, package, self.inspection_goals if goals is None else goals, self.case_artifacts.case_dir,
+            model=model, max_turns=max_turns, timeout=timeout,
         )
