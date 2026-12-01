@@ -47,7 +47,8 @@ class TestDemo(DynamicCase):
 | 桌面滑动 / 桌面下拉搜索 | 桌面翻页用 `self.device.home_slide(direction=Direction.LEFT)`，下拉搜索用 `self.device.home_search_slide()`，以便动态模型分别统计。 |
 | 按路径滑动 | `self.device.swipe(start=(100, 800), end=(100, 300), times=1)`；仅当 IR 提供了可靠坐标时使用。 |
 | 文本输入 | 聚焦输入框后调用 `self.device.set_text("内容")`；需要模拟键盘点击时可用 `self.keyboard_factory(self.device).input_text("内容")`。 |
-| 返回 / 桌面 | `self.device.back()`、`self.device.home()`；`method="key"` 为默认值，也支持 `method="swipe"`。 |
+| 返回 / 桌面 | `self.device.back()` 返回上一页，`self.device.home()` 默认按键返回桌面。动态模型只将 `self.device.home(method="swipe")` 计入退出到桌面次数。 |
+| 按键 | `self.device.press("volume_up")`，也可传 Android 键码，例如 `self.device.press(24)`。 |
 | 等待 | `time.sleep(秒数)` 用于 IR 明确要求的固定等待；页面可验证时优先使用下方等待接口。 |
 | 关闭应用 | `self.device.stop_app(package_name="com.example.app")`；省略包名时关闭当前前台应用。 |
 

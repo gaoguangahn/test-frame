@@ -94,10 +94,9 @@ class DeviceActionInstrumentation:
         @wraps(original)
         def wrapper(_device_self, *args: Any, **kwargs: Any) -> Any:
             result = original(*args, **kwargs)
-            self._recorder.record(
-                method_name,
-                count=_get_action_count(method_name, kwargs),
-            )
+            count = _get_action_count(method_name, args, kwargs)
+            if count:
+                self._recorder.record(method_name, count=count)
             return result
 
         return wrapper
@@ -112,7 +111,12 @@ def instrument_device_actions(
     return DeviceActionInstrumentation(device=device, recorder=recorder)
 
 
-def _get_action_count(method_name: str, kwargs: dict[str, Any]) -> int:
+def _get_action_count(method_name: str, args: tuple[Any, ...], kwargs: dict[str, Any]) -> int:
+    if method_name == "home":
+        # 只有手势返回桌面计入退出动效，按键返回可用于用例准备或恢复。
+        method = args[0] if args else kwargs.get("method", "key")
+        return 1 if method == "swipe" else 0
+
     if method_name not in {"swipe", "home_slide"}:
         return 1
 

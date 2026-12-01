@@ -11,6 +11,10 @@ from .model.direction import Direction
 class AdbInteractionMixin(AdbMixinBase):
     """提供控件定位、点击、滑动、拖动和文本输入。"""
 
+    def press(self, key: str | int, meta: int | None = None):
+        """按下设备按键，支持按键名称或 Android 键码。数字键码可带修饰键掩码。"""
+        return self.device.press(key, meta=meta)
+
     def _build_selector(
         self,
         *,
@@ -309,9 +313,9 @@ class AdbActionMixin(AdbInteractionMixin):
         """通过APP名称启动应用"""
 
         # 连续点击两次 home 键，确保进入桌面第一页
-        self.device.press("home")
+        self.press("home")
         time.sleep(0.5)
-        self.device.press("home")
+        self.press("home")
         time.sleep(0.5)
 
         selectors = [
@@ -451,7 +455,7 @@ class AdbActionMixin(AdbInteractionMixin):
     def back(self, method: str = "key"):
         """返回，支持 "key" 和 "swipe" 两种方式"""
         if method == "key":
-            self.device.press("back")
+            self.press("back")
         elif method == "swipe":
             mid_y = int(self.height * 0.5)
             mid_x = int(self.width * 0.5)
@@ -467,7 +471,7 @@ class AdbActionMixin(AdbInteractionMixin):
             method (str): 打开多任务的方式, 支持 "key" 和 "swipe"
         """
         if method == "key":
-            self.device.press("recent")
+            self.press("recent")
         elif method == "swipe":
             mid_x = int(self.width * 0.5)
             start_y = int(self.height - 1)
@@ -484,7 +488,7 @@ class AdbActionMixin(AdbInteractionMixin):
     def home(self, method: str = "key"):
         """返回桌面, 支持 "key" 和 "swipe" 两种方式"""
         if method == "key":
-            self.device.press("home")
+            self.press("home")
 
         elif method == "swipe":
             mid_x = int(self.width * 0.5)
