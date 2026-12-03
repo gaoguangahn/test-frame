@@ -73,7 +73,10 @@ bvl/
 *.trace
 
 # Local Claude/session files
-.claude/
+/.claude/*
+!/.claude/skills/
+/.claude/skills/*
+!/.claude/skills/mobile-case-script/
 
 # Local scratch scripts
 /test.py

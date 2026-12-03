@@ -48,6 +48,14 @@ class TestSettings(DynamicCase):
 
 用例可以用 `self.step()` 记录步骤和截图，通过 `self.page_waiter` 检查页面。Trace 使用 `self.tracer.collect()` 包住需要测量的操作，命名和动作示例见 [动态模型用例规范](../../../../docs/agent_case_profile.md)。
 
+## 生成动态模型用例
+
+打开 EXFW 工程，在 Claude Code 中调用 `/mobile-case-script`，或在 Codex 中选择 `mobile-case-script`，然后提供用例描述。已有真机探索结果时，可一并提供给 Agent。
+
+> 用 mobile-case-script 写一条 EXFW 动态模型用例：从系统桌面打开设置，验证页面出现「设置」标题。写完先检查 pytest 能否收集。
+
+Agent 依据当前工程的接口直接编写普通 pytest 用例，脚本生成使用 Agent 已有的模型。需要上机验证时，可让 Agent 按下节的本地调试方式运行生成的用例。
+
 ## 本地调试
 
 ```powershell

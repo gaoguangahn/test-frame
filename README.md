@@ -6,6 +6,7 @@ EXFW 基于 pytest。测试人员在项目配置中定义测试床，在 Python 
 | --- | --- |
 | 写一条手机操作用例，调试或重复执行 | 本页「运行第一条设备用例」 |
 | 测启动、滑动等性能，采集 Trace，生成 Excel | [动态模型使用指南](src/exfw/models/dynamic/README.md) |
+| 从描述或探索轨迹生成动态模型脚本 | [生成动态模型用例](src/exfw/models/dynamic/README.md#生成动态模型用例) |
 | 用 AI 遍历应用界面，保存截图并做适配巡检 | [界面适配巡检指南](src/exfw/models/ui_adaptation/README.md) |
 
 ## 准备环境
@@ -84,6 +85,12 @@ uv run python -m pytest tests/generic --testbed lab_a --rounds 2
 | `--collect-only -q` | 仅列出选中的用例，便于核对目录、类名或测试方法名。收集检查时请省略 `--rounds`。 |
 
 调试时终端保留 pytest 进度和失败摘要。以 `lab_a` 为例，打开 `outputs/lab_a/execution.log` 可查步骤和失败堆栈，`session_result.json` 会随执行更新。各用例产物位于 `round_001/<用例目录>/` 等轮次目录。重复调试同一测试床会复用会话目录，需要保留两次结果时请指定不同的 `--output-dir`。
+
+## 随仓库提供的 Skill
+
+打开 EXFW 工程后，可用随仓库提供的 `mobile-case-script` 根据描述或已有探索结果编写动态模型用例。Claude Code 从 [项目 Skill](.claude/skills/mobile-case-script/SKILL.md) 加载，Codex 从 [项目入口](.agents/skills/mobile-case-script/SKILL.md) 加载同一份 Skill。
+
+Skill 和探索桥接在 `ai_test` 项目中开发与打包。EXFW 随仓库分发适用于动态模型的版本及其原始编码规范。需要连接真机进行探索时，可使用已配置的探索工具或 `ai_test` 的含桥接发布包。
 
 ## 工程资料
 
