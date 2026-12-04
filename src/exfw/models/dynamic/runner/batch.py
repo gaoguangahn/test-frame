@@ -6,33 +6,33 @@ import re
 import adbutils
 
 from exfw.pytest_framework.core.path import safe_path_name
+from exfw.pytest_framework.core.runtime import DeviceSpec
 
 
-def read_main_build(serial: str) -> tuple[str, str]:
-    # 只读两个系统属性，不在 runner 父进程初始化 UI 驱动。
-    device = adbutils.adb.device(serial)
-    model = device.shell("getprop ro.product.model", timeout=10).strip()
+def read_main_build(spec: DeviceSpec) -> tuple[str, str]:
+    device = adbutils.adb.device(spec.serial)
+    model = (spec.model or "").strip() or device.shell("getprop ro.product.model", timeout=10).strip()
     version = device.shell("getprop ro.build.display.id", timeout=10).strip()
-    if not model or not version:
-        raise ValueError(f"型号={model!r}，版本={version!r}")
+    if not model:
+        raise ValueError("主设备型号为空")
     return model, version
 
 
-def common_main_build(main_devices: dict[str, str]) -> tuple[str, str]:
+def read_batch_builds(main_devices: dict[str, DeviceSpec], name: str | None) -> dict[str, tuple[str, str]]:
     builds = {}
-    for bed, serial in main_devices.items():
+    for bed, spec in main_devices.items():
         try:
-            builds[bed] = read_main_build(serial)
+            builds[bed] = read_main_build(spec)
         except (adbutils.AdbError, OSError, ValueError) as error:
-            raise ValueError(f"无法读取测试床 {bed} 主设备 {serial} 的型号和版本：{error}") from error
+            raise ValueError(f"无法读取测试床 {bed} 主设备 {spec.serial} 的型号和版本：{error}") from error
 
-    if len(set(builds.values())) != 1:
+    if not name and (len(set(builds.values())) != 1 or any(not version for _, version in builds.values())):
         details = "；".join(
-            f"{bed} ({main_devices[bed]})：{model} / {version}"
+            f"{bed} ({main_devices[bed].serial})：{model} / {version or '未知版本'}"
             for bed, (model, version) in builds.items()
         )
-        raise ValueError(f"同一批次的主设备必须具有相同型号和版本，请分开运行：{details}")
-    return next(iter(builds.values()))
+        raise ValueError(f"自动命名要求主设备型号一致且具有相同的非空版本；可设置 runner.name 合并运行：{details}")
+    return builds
 
 
 def _device_path_part(value: str) -> str:

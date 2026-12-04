@@ -9,7 +9,8 @@ from exfw.project_config import load_project_config, resolve_project_path
 from exfw.pytest_framework.core.artifacts import build_session_output_dir
 from exfw.pytest_framework.core.config_loader import load_testbed_devices
 from ..dynamic_pytest.config import DynamicProcessingConfig, load_runner_processing_config
-from .batch import batch_directory, common_main_build
+from exfw.pytest_framework.core.runtime import DeviceSpec
+from .batch import batch_directory, read_batch_builds
 
 
 @dataclass(frozen=True)
@@ -23,8 +24,8 @@ class DynamicRunnerConfig:
     rounds: int | None = None
     processing: DynamicProcessingConfig = DynamicProcessingConfig()
     generate_report: bool = True
-    model: str = ""
-    system_version: str = ""
+    model: str | None = None
+    system_version: str | None = None
 
 
 @dataclass(frozen=True)
@@ -34,6 +35,8 @@ class DynamicRunnerTask:
     testbed_name: str
     main_serial: str
     output_dir: Path
+    model: str | None = None
+    system_version: str | None = None
 
 
 def load_dynamic_runner_plan(
@@ -94,8 +97,12 @@ def load_dynamic_runner_plan(
 
     processing = load_runner_processing_config(dynamic_model_config)
     main_devices = _load_main_devices(project_config)
-    model, version = common_main_build(main_devices)
-    output_dir = batch_directory(resolve_project_path(project_root, raw_output_dir), model, version, name)
+    builds = read_batch_builds(main_devices, name)
+    models = {model for model, _ in builds.values()}
+    versions = {version for _, version in builds.values()}
+    model = models.pop() if len(models) == 1 else None
+    version = versions.pop() if len(versions) == 1 else None
+    output_dir = batch_directory(resolve_project_path(project_root, raw_output_dir), model or "mixed_models", version or "", name)
     config = DynamicRunnerConfig(
         config_path=resolved_config_path,
         project_root=project_root,
@@ -105,15 +112,15 @@ def load_dynamic_runner_plan(
         processing=processing,
         generate_report=generate_report,
         model=model,
-        system_version=version,
+        system_version=version or None,
     )
     return config, [
-        DynamicRunnerTask(bed, serial, output_dir / bed)
-        for bed, serial in main_devices.items()
+        DynamicRunnerTask(bed, main_devices[bed].serial, output_dir / bed, model, version or None)
+        for bed, (model, version) in builds.items()
     ]
 
 
-def _load_main_devices(project_config: dict[str, Any]) -> dict[str, str]:
+def _load_main_devices(project_config: dict[str, Any]) -> dict[str, DeviceSpec]:
     testbeds = project_config.get("testbeds")
 
     if not isinstance(testbeds, dict) or not testbeds:
@@ -143,6 +150,6 @@ def _load_main_devices(project_config: dict[str, Any]) -> dict[str, str]:
                     f"并行测试床 {assigned_serials[spec.serial]} 和 {testbed_name} 使用了同一设备：{spec.serial}"
                 )
             assigned_serials[spec.serial] = testbed_name
-        main_devices[testbed_name] = main.serial
+        main_devices[testbed_name] = main
 
     return main_devices

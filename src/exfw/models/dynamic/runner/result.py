@@ -13,6 +13,7 @@ class TaskResultStore:
             "started_at": started_at, "stopped_at": None, "duration_seconds": None,
             "status": "running", "summary": {},
             "tasks": [{"testbed": task.testbed_name, "main_serial": task.main_serial,
+                       "model": task.model, "system_version": task.system_version,
                        "output_dir": task.output_dir.relative_to(config.output_dir).as_posix(),
                        "session_result": (task.output_dir / "session_result.json").relative_to(config.output_dir).as_posix(),
                        "status": "pending", "exit_code": None, "duration_seconds": None,

@@ -38,17 +38,44 @@ testbeds:
 def test_runner_rejects_mixed_builds_before_creating_batch(tmp_path, monkeypatch, capsys, second):
     from exfw.models.dynamic.runner.main import main
     project = tmp_path / "project.yaml"
-    project.write_text("""test_models: {dynamic_model: {runner: {name: shared, case_dir: .}}}
+    project.write_text("""test_models: {dynamic_model: {runner: {case_dir: .}}}
 testbeds:
   first: {devices: [{name: main, serial: A, driver: adb}]}
   second: {devices: [{name: main, serial: B, driver: adb}]}
 """, encoding="utf-8")
     builds = {"A": ("BVL", "V1"), "B": second}
-    monkeypatch.setattr("exfw.models.dynamic.runner.batch.read_main_build", builds.__getitem__)
+    monkeypatch.setattr("exfw.models.dynamic.runner.batch.read_main_build", lambda spec: builds[spec.serial])
     assert main(["--project-config", str(project)]) == 2
     error = capsys.readouterr().err
     assert "first (A)" in error and "second (B)" in error
     assert not (tmp_path / "outputs").exists()
+
+
+@pytest.mark.parametrize("second_model, second_version, parent", [
+    ("BVL", "V2", "BVL"), ("OTHER", "V2", "mixed_models"), ("BVL", "", "BVL"),
+])
+def test_named_batch_keeps_device_builds(tmp_path, monkeypatch, second_model, second_version, parent):
+    from exfw.models.dynamic.runner.result import TaskResultStore
+
+    project = tmp_path / "project.yaml"
+    project.write_text("""test_models: {dynamic_model: {runner: {name: shared, case_dir: .}}}
+testbeds:
+  first: {devices: [{name: main, serial: A, driver: adb, model: BVL}]}
+  second: {devices: [{name: main, serial: B, driver: adb}]}
+""", encoding="utf-8")
+    props = {"A": {"getprop ro.build.display.id": "V1"},
+             "B": {"getprop ro.product.model": second_model, "getprop ro.build.display.id": second_version}}
+    monkeypatch.setattr("exfw.models.dynamic.runner.batch.adbutils.adb.device",
+                        lambda serial: SimpleNamespace(shell=lambda cmd, timeout: props[serial][cmd]))
+    plan, tasks = load_dynamic_runner_plan(project)
+    assert plan.output_dir.parent == tmp_path / "outputs" / parent
+    assert plan.output_dir.name.startswith("shared_")
+    plan.output_dir.mkdir(parents=True)
+    manifest = TaskResultStore(plan, tasks, 0).path
+    data = json.loads(manifest.read_text(encoding="utf-8"))
+    assert data["system_version"] is None
+    assert [(task["output_dir"], task["model"], task["system_version"]) for task in data["tasks"]] == [
+        ("first", "BVL", "V1"), ("second", second_model, second_version or None)]
 
 
 @pytest.mark.parametrize("manual", [False, True], ids=["auto-report", "manual-report"])

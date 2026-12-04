@@ -93,7 +93,7 @@ uv run python -m exfw.models.dynamic.runner
 uv run python -m exfw.models.dynamic.runner --project-config lab.yaml
 ```
 
-runner 默认从当前目录向上找 `project.yaml`。它会给 YAML 中每个测试床启动一个 pytest 子进程。各测试床必须使用独立设备，所有主设备必须在线且型号、系统版本一致。要分别测试不同型号或版本，给每次运行准备只包含对应测试床的配置。
+runner 默认从当前目录向上找 `project.yaml`。它会给 YAML 中每个测试床启动一个 pytest 子进程。各测试床必须使用独立设备，主设备必须在线。归档型号优先取测试床中 `main` 设备的 `model`，省略时通过 ADB 读取。
 
 runner 从 `test_models.dynamic_model` 读取下列配置。路径类配置的相对路径以项目 YAML 所在目录为基准。
 
@@ -102,14 +102,16 @@ runner 从 `test_models.dynamic_model` 读取下列配置。路径类配置的�
 | `runner.case_dir` | 已存在的用例目录，默认 `tests/dynamic`。 |
 | `runner.rounds` | 轮数。正式测试可显式设为 `1` 或更多，以启用轮次级采集。省略时执行一遍，只进行用例级采集。 |
 | `runner.output_dir` | 所有批次的输出父目录，默认 `outputs`。 |
-| `runner.name` | 可选的批次目录名称前缀，如 `通知栏复测`。省略时用主设备实测版本号。 |
+| `runner.name` | 可选的批次名称，如 `通知栏复测`。填写后允许合跑不同型号、不同版本或版本号为空的主设备。省略时要求归档型号一致，且所有主设备上报相同的非空版本号。 |
 | `runner.generate_report` | 是否自动生成 Excel，默认 `true`。 |
 | `analysis.enabled` | 是否解析，默认 `true`。 |
 | `upload.enabled` | 是否上传，默认 `false`。设为 `true` 时要求同时开启解析，并能访问结果服务。服务地址配置见 [server_config.py](server_config.py)。 |
 
 旧配置请将 `runner.test_path` 改为 `runner.case_dir` 并填写目录。原 `runner.test_name` 改为可选的 `runner.name`。
 
-批次保存到 `<output_dir>/<型号>/<版本号或自定义名称>_<时间戳>/`，实际型号和版本始终记录在 `task_result.json`。runner 在终端显示各测试床的执行进度，结束后打印失败用例和批次目录。同名批次会报错。
+批次保存到 `<output_dir>/<归档型号>/<版本号或自定义名称>_<时间戳>/`。多个归档型号合跑时，例如 `outputs/mixed_models/通知栏复测_20261204_143000/`，各测试床仍有独立子目录。批次根目录的 `task_result.json` 按测试床记录归档型号和设备上报的版本，批次级对应字段仅在各设备取值一致时填写。批次性能报告汇总本批次所有测试床的数据。
+
+runner 在终端显示各测试床的执行进度，结束后打印失败用例和批次目录。同名批次会报错。
 
 ## 查看结果和生成报告
 
