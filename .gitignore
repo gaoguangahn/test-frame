@@ -72,11 +72,10 @@ bvl/
 *.pftrace
 *.trace
 
-# Local Claude/session files
-/.claude/*
-!/.claude/skills/
-/.claude/skills/*
-!/.claude/skills/mobile-case-script/
+# Local agent and Skill directories
+/.agent/
+/.agents/
+/.claude/
 
 # Local scratch scripts
 /test.py
