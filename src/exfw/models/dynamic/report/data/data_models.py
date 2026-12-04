@@ -27,6 +27,10 @@ class ActionStatsSummary:
     total_home: int = 0
     total_start_exit: int = 0
     case_actions: list[dict[str, Any]] = field(default_factory=list)
+    total_panel_opens: int = 0
+    total_home_slides: int = 0
+    total_hiboard_slides: int = 0
+    total_home_search_slides: int = 0
 
     @property
     def case_swipes(self) -> list[dict[str, Any]]:

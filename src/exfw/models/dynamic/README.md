@@ -116,6 +116,8 @@ runner 在终端显示各测试床的执行进度，结束后打印失败用例�
 | `task_result.json`、`runner.log` | 批次任务清单、runner 调度及异常详情。 |
 | `<测试床名>/` | 设备信息、会话日志和结果，以及各轮用例的 Trace、日志和截图。 |
 
+汇总页的性能雷达动效以框架记录的操作作为总次数：启退使用 `start_app`、`start_pkg` 和手势 `home(method="swipe")`，下拉通控使用 `open_control` 和 `open_notification`，桌面滑动和下拉搜索分别使用 `home_slide` 和 `home_search_slide`。负一屏用 `self.device.hiboard_slide(direction=Direction.RIGHT)` 滑入、`Direction.LEFT` 滑出，两个方向合并统计。卡顿分档和千小时指标的计时仍来自性能雷达。历史结果缺少对应操作记录时，总动效次数显示 0，百次指标显示 `-`。
+
 可以关闭 `runner.generate_report` 后择时手动出 Excel，也可使用已有批次重出报告。将例子中的路径换成实际含有 `task_result.json` 的批次目录。
 
 ```powershell

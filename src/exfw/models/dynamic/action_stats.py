@@ -17,6 +17,7 @@ _TRACKED_ACTION_METHODS = {
     "swipe",
     "home",
     "home_slide",
+    "hiboard_slide",
     "home_search_slide",
     "open_control",
     "open_notification",

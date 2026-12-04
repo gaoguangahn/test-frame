@@ -395,6 +395,10 @@ class AdbActionMixin(AdbInteractionMixin):
             interval=interval,
         )
 
+    def hiboard_slide(self, *, direction: Direction, steps: int = 10):
+        """滑入或滑出负一屏。"""
+        self._slide(direction=direction, steps=steps)
+
     def home_search_slide(self, *, steps: int = 10):
         """在桌面下拉打开搜索。"""
         self._slide(direction=Direction.DOWN, steps=steps)

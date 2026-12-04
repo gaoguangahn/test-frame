@@ -194,7 +194,6 @@ def radar_summary(radar_log_list: list) -> tuple:
         counts = sum_counts(bucket_counts)
         bd_animation[kind] = {
             "duration_bucket_counts": counts,
-            "total_animations": sum(counts),
         }
 
     # ===== 3. 统计 =====

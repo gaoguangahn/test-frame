@@ -96,13 +96,29 @@ testbeds:
     (tmp_path / 'conftest.py').write_text('''
 import pytest
 from exfw.models.dynamic.result.parsed_store import ParsedResultStore
+from exfw.pytest_framework.result.store import get_session_result_store
 pytest_plugins = ["exfw.pytest_framework.plugin"]
 @pytest.fixture(autouse=True)
 def save_parsed(request, case_artifacts):
     yield
     if request.node.name == "test_a_completed":
+        case_id, nodeid = case_artifacts.case_id, request.node.nodeid
+        get_session_result_store(request.config).update_case_extension(
+            1, case_id, nodeid, "dynamic_model", {"action_stats": {
+                "start_app": 2, "start_pkg": 3, "home": 1, "open_control": 3,
+                "open_notification": 1, "home_slide": 5, "home_search_slide": 2,
+            }},
+        )
+        radar_records = [
+            {"Type": kind, "Name": "activity", "Marks": [0, 50, 84, 134], "Counts": [100, 2, 0, 0]}
+            for kind in ("HOME_TO_APP_ANIMATION", "APP_CONTROL_CENTER_PANEL", "APP_NOTIFICATION_PANEL",
+                         "LAUNCHER_SLIDE_ANIMATION", "HIBOARD_SLIDE_IN", "PULL_TO_SEARCH_ANIMATION")
+        ]
         store = ParsedResultStore(case_artifacts.root_dir, "test-run")
-        store.update({"round": 1, "case_id": case_artifacts.case_id, "nodeid": request.node.nodeid, "case": request.node.name}, [{"success": True, "data": {"parse_io_stat": {"R-sectors": 12345}}}], [])
+        store.update({"round": 1, "case_id": case_id, "nodeid": nodeid, "case": request.node.name}, [
+            {"success": True, "data": {"parse_io_stat": {"R-sectors": 12345},
+                                       "parse_animation_jank": {"time": 3600, "data": radar_records}}},
+        ], [])
 ''', encoding='utf-8')
     (tmp_path / 'test_case.py').write_text('''
 import os
@@ -134,6 +150,27 @@ def test_b_crash(): os._exit(7)
     try:
         assert book.sheetnames[0] == "0.结果汇总"
         assert any(12345 in row for row in book["13.IOStat"].values)
+        totals = {}
+        jank_rates = {}
+        scene = None
+        for name, metric, _, value, *_ in book["0.结果汇总"].values:
+            if name:
+                scene = name
+            if metric == "总动效次数":
+                totals[scene] = value
+            if isinstance(metric, str) and metric.startswith("总卡顿次数（>50ms）/"):
+                jank_rates[(scene, metric.rsplit("/", 1)[-1])] = value
+        assert totals == {
+            "应用启动退出动效（性能雷达）": 6,
+            "下拉通控动效（性能雷达）": 4,
+            "桌面滑动（性能雷达）": 5,
+            "负一屏动效（性能雷达）": 0,
+            "下拉搜索动效（性能雷达）": 2,
+        }
+        assert jank_rates[("应用启动退出动效（性能雷达）", "百次启退")] == 33.33
+        assert jank_rates[("下拉通控动效（性能雷达）", "百次动效")] == 100
+        assert jank_rates[("负一屏动效（性能雷达）", "百次动效")] == "-"
+        assert jank_rates[("负一屏动效（性能雷达）", "千小时")] == 2000
     finally:
         book.close()
 

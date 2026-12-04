@@ -37,7 +37,7 @@ class SummarySheet:
         report_rows.extend(self.click_transition_trace(summary_data))
 
         # 4.动效卡顿（性能雷达）
-        report_rows.extend(self.app_animator_log(summary_data))
+        report_rows.extend(self.app_animator_log(summary_data, test_info.get("action_stats") or {}))
 
         # 5.应用内滑动（性能雷达）
         report_rows.extend(self.app_swipe_log(summary_data, total_swipes))
@@ -1077,30 +1077,32 @@ class SummarySheet:
             },
         ]
 
-    def app_animator_log(self, summary_data):
-        """按场景合并 BD 动效类型，并生成第 0 页的卡顿指标。"""
+    def app_animator_log(self, summary_data, action_stats):
+        """按场景合并 BD 卡顿分档，用框架记录的操作次数计算百次指标。"""
         scenes = (
             (
                 "应用启动退出动效",
                 ("HOME_TO_APP_ANIMATION", "APP_TO_HOME_ANIMATION"),
+                "total_start_exit",
                 "启退",
             ),
             (
                 "下拉通控动效",
                 ("APP_CONTROL_CENTER_PANEL", "APP_NOTIFICATION_PANEL"),
+                "total_panel_opens",
                 "动效",
             ),
-            ("桌面滑动", ("LAUNCHER_SLIDE_ANIMATION",), "动效"),
-            ("负一屏动效", ("HIBOARD_SLIDE_OUT", "HIBOARD_SLIDE_IN"), "动效"),
-            ("下拉搜索动效", ("PULL_TO_SEARCH_ANIMATION",), "动效"),
+            ("桌面滑动", ("LAUNCHER_SLIDE_ANIMATION",), "total_home_slides", "动效"),
+            ("负一屏动效", ("HIBOARD_SLIDE_OUT", "HIBOARD_SLIDE_IN"), "total_hiboard_slides", "动效"),
+            ("下拉搜索动效", ("PULL_TO_SEARCH_ANIMATION",), "total_home_search_slides", "动效"),
         )
         bd_animation = summary_data.get("bd_animation") or {}
         time_hours = (summary_data.get("total_bd_time") or 0) / 3600
         rows = []
-        for scene, types, action in scenes:
+        for scene, types, total_key, action in scenes:
             samples = [bd_animation[kind] for kind in types if kind in bd_animation]
             counts = sum_counts(sample["duration_bucket_counts"] for sample in samples)
-            total = sum(sample["total_animations"] for sample in samples)
+            total = action_stats.get(total_key, 0)
             rows.extend(
                 self._animation_rows(
                     f"{scene}（性能雷达）", counts, total, time_hours, action
@@ -1111,6 +1113,7 @@ class SummarySheet:
     @staticmethod
     def _animation_rows(scene, counts, total, time_hours, action):
         # 动效沿用启退的分档口径，严重卡顿包含第 2 档及之后。
+        has_observations = total > 0 or any(counts)
         metrics = (
             ("总卡顿次数（>50ms）", jank_count(counts), "250/500"),
             ("轻微卡顿次数（50~84ms）", sum(counts[1:2]), "-"),
@@ -1132,7 +1135,7 @@ class SummarySheet:
         ):
             use_start_exit_standard = unit == "千小时" and action == "启退"
             for metric, count, standard in metrics:
-                if total <= 0 or denominator <= 0:
+                if not has_observations or denominator <= 0:
                     value = label = "-"
                 else:
                     value, label = _gen_count_and_label2(

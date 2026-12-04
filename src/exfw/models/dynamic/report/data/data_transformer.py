@@ -421,6 +421,10 @@ def summarize_action_stats(case_results: list[dict[str, Any]]) -> ActionStatsSum
     total_swipes = 0
     total_start_app = 0
     total_home = 0
+    total_panel_opens = 0
+    total_home_slides = 0
+    total_hiboard_slides = 0
+    total_home_search_slides = 0
     case_actions: list[dict[str, Any]] = []
 
     for case_result in case_results:
@@ -431,13 +435,19 @@ def summarize_action_stats(case_results: list[dict[str, Any]]) -> ActionStatsSum
 
         click_count = _safe_count(stats.get("click", 0))
         swipe_count = _safe_count(stats.get("swipe", 0))
-        start_app_count = _safe_count(stats.get("start_app", stats.get("app_start", 0)))
+        start_app_count = _safe_count(stats.get("start_app", stats.get("app_start", 0))) + _safe_count(
+            stats.get("start_pkg", 0)
+        )
         home_count = _safe_count(stats.get("home", 0))
 
         total_clicks += click_count
         total_swipes += swipe_count
         total_start_app += start_app_count
         total_home += home_count
+        total_panel_opens += _safe_count(stats.get("open_control")) + _safe_count(stats.get("open_notification"))
+        total_home_slides += _safe_count(stats.get("home_slide"))
+        total_hiboard_slides += _safe_count(stats.get("hiboard_slide"))
+        total_home_search_slides += _safe_count(stats.get("home_search_slide"))
 
         case_actions.append(
             {
@@ -459,6 +469,10 @@ def summarize_action_stats(case_results: list[dict[str, Any]]) -> ActionStatsSum
         total_home=total_home,
         total_start_exit=total_start_app + total_home,
         case_actions=case_actions,
+        total_panel_opens=total_panel_opens,
+        total_home_slides=total_home_slides,
+        total_hiboard_slides=total_hiboard_slides,
+        total_home_search_slides=total_home_search_slides,
     )
 
 
@@ -529,6 +543,10 @@ def build_test_info(
             "total_start_app": action_summary.total_start_app,
             "total_home": action_summary.total_home,
             "total_start_exit": action_summary.total_start_exit,
+            "total_panel_opens": action_summary.total_panel_opens,
+            "total_home_slides": action_summary.total_home_slides,
+            "total_hiboard_slides": action_summary.total_hiboard_slides,
+            "total_home_search_slides": action_summary.total_home_search_slides,
             "case_actions": action_summary.case_actions,
             # 兼容旧字段，避免其他地方仍按 case_swipes 读取时报错。
             "case_swipes": action_summary.case_swipes,
