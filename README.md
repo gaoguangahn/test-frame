@@ -6,7 +6,6 @@ EXFW 基于 pytest。测试人员在项目配置中定义测试床，在 Python 
 | --- | --- |
 | 写一条手机操作用例，调试或重复执行 | 本页「运行第一条设备用例」 |
 | 测启动、滑动等性能，采集 Trace，生成 Excel | [动态模型使用指南](src/exfw/models/dynamic/README.md) |
-| 用 AI 遍历应用界面，保存截图并做适配巡检 | [界面适配巡检指南](src/exfw/models/ui_adaptation/README.md) |
 
 ## 准备环境
 
