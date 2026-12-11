@@ -1,3 +1,6 @@
+from collections import defaultdict
+
+
 def proc_memory_summary(memory_log_list: list) -> tuple:
     """
     汇总 ProcMemory 数据，提取关键内存指标的时间序列，并展平供 Excel 导出
@@ -24,29 +27,21 @@ def proc_memory_summary(memory_log_list: list) -> tuple:
 
     # 初始化汇总字典，值为列表，用于存放时间序列数据
     summary_data = {v: [] for v in metric_keys.values()}
-    all_records = []  # ================= 新增：存放展平数据 =================
+    records_by_case = defaultdict(list)
 
     for item in memory_log_list:
-        # 兼容取值，可能是 result 也可能是 data
-        if not item:
-            item = {}
+        item = item or {}
         result = item.get("result") or item.get("data") or {}
 
-        # ================= 新增：展平数据供 Excel 使用 =================
         record = {
             "sn": item.get("serial", ""),
             "loop": item.get("round", ""),
             "case": item.get("case") or item.get("case_name", ""),
+            "stage": item.get("stage") or "",
         }
         record.update(result)
-        all_records.append(record)
-        # ==============================================================
-
-        if not result:
-            # 如果没有数据，为了保证时间序列长度对齐，填入 None
-            for metric_name in metric_keys.values():
-                summary_data[metric_name].append(None)
-            continue
+        case_key = (record["sn"], record["loop"], item.get("case_id") or record["case"])
+        records_by_case[case_key].append(record)
 
         # 遍历配置字典，保证每个指标的数组长度严格对齐
         for raw_key, metric_name in metric_keys.items():
@@ -62,4 +57,10 @@ def proc_memory_summary(memory_log_list: list) -> tuple:
             except (TypeError, ValueError):
                 summary_data[metric_name].append(None)
 
+    # 文件名排序会把 end 放在 start 前面，明细按采集阶段展示同一用例的行。
+    all_records = [
+        record
+        for snapshots in records_by_case.values()
+        for record in sorted(snapshots, key=lambda item: item["stage"] == "end")
+    ]
     return all_records, summary_data

@@ -191,8 +191,7 @@ class LogParserDispatcher:
         log_file = Path(log_file)
 
         result: dict[str, Any] = {
-            "log_file": str(log_file),
-            "log_name": log_file.name,
+            **self._log_file_fields(log_file),
             "success": False,
             "metrics": None,
             "data": None,
@@ -263,7 +262,16 @@ class LogParserDispatcher:
         return []
 
     @staticmethod
+    def _log_file_fields(log_file: Path) -> dict[str, str]:
+        fields = {"log_file": str(log_file), "log_name": log_file.name}
+        prefix, _, stage = log_file.stem.rpartition("_")
+        if prefix == "proc_memory" and stage in ("start", "end"):
+            fields["stage"] = stage
+        return fields
+
+    @classmethod
     def _build_failed_result(
+        cls,
         log_file: Path,
         error: Exception,
         stage: str,
@@ -271,8 +279,7 @@ class LogParserDispatcher:
         """构造单份日志的失败结果。"""
 
         return {
-            "log_file": str(log_file),
-            "log_name": log_file.name,
+            **cls._log_file_fields(log_file),
             "success": False,
             "metrics": [],
             "data": None,

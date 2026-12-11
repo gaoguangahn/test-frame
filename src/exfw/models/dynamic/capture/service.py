@@ -6,6 +6,7 @@ from dataclasses import asdict
 from pathlib import Path
 
 from exfw.aw.trace import TraceCollector
+from .collectors.instant_collector import ProcMemoryCollector
 from .profile import CaptureProfile, load_capture_profile
 from .registry import DynamicCollectorRegistry
 from .trace import DynamicTraceCollector
@@ -133,6 +134,9 @@ class DynamicModelCaptureService:
 
         logs_dir.mkdir(parents=True, exist_ok=True)
 
+        # 调试时会复用用例目录，避免本次缺失的快照读到旧文件。
+        for filename in ("proc_memory.txt", *ProcMemoryCollector.stage_filenames.values()):
+            (logs_dir / filename).unlink(missing_ok=True)
         context = {"root_dir": str(logs_dir), "stage": "start"}
         self._case_results.setdefault(serial, [])
 

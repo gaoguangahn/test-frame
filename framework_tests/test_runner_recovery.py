@@ -176,7 +176,7 @@ def test_b_crash(): os._exit(7)
 
 
 def test_report_skips_missing_device_and_unmatched_data(tmp_path):
-    (tmp_path / 'task_result.json').write_text(json.dumps({'output_dir': '.', 'tasks': [{'output_dir': 'missing', 'main_serial': 'A'}, {'output_dir': 'SN', 'main_serial': 'SN'}]}), encoding='utf-8')
+    (tmp_path / 'missing_session').mkdir()
     device = tmp_path / 'SN'
     device.mkdir()
     (device / 'session_result.json').write_text(json.dumps({'rounds': [{'round': 1, 'cases': [{'case_id': 'ok', 'nodeid': 'test_ok'}]}]}), encoding='utf-8')
@@ -185,6 +185,38 @@ def test_report_skips_missing_device_and_unmatched_data(tmp_path):
         {'case_id': 'ok', 'nodeid': 'test_ok', 'case_name': 'test_ok', 'log_results': [{'success': True}]}]}]}), encoding='utf-8')
     result = build_report_dataset(runner_output_dir=str(tmp_path), source='local')
     assert [case['case'] for case in result.case_results] == ['test_ok']
+
+
+def test_report_cli_combines_independent_device_sessions_without_manifest(tmp_path):
+    for serial, duration, total, passed in (("SN-A", 480, 2, 2), ("SN-B", 720, 4, 1)):
+        device = tmp_path / serial
+        device.mkdir()
+        session = {
+            "devices": [{"name": "main", "serial": serial}],
+            "duration": duration, "summary": {"total": total, "passed": passed},
+            "rounds": [{"round": 1, "cases": [{"case_id": "case", "nodeid": "test_case"}]}],
+        }
+        parsed = {"rounds": [{"round": 1, "cases": [{
+            "case_id": "case", "nodeid": "test_case", "case_name": "test_case",
+            "log_results": [{"success": True, "data": {"parse_io_stat": {"R-sectors": duration}}}],
+        }]}]}
+        (device / "session_result.json").write_text(json.dumps(session), encoding="utf-8")
+        (device / "parsed_results.json").write_text(json.dumps(parsed), encoding="utf-8")
+
+    output = tmp_path / "combined.xlsx"
+    subprocess.run([
+        sys.executable, "-X", "utf8", "-m", "exfw.models.dynamic.report",
+        "--task-dir", str(tmp_path), "--output", str(output),
+    ], check=True, timeout=30)
+    book = load_workbook(output, read_only=True)
+    try:
+        header = book["0.结果汇总"]["A1"].value
+        assert "设备数: 2" in header
+        assert "总测试时间: 0小时12分钟0秒" in header
+        assert "用例总数: 6" in header and "通过率: 50.0%" in header
+        assert {row[0] for row in list(book["13.IOStat"].values)[1:]} == {"SN-A", "SN-B"}
+    finally:
+        book.close()
 
 
 def test_runner_exception_persists_interrupted_status_and_logs(tmp_path, monkeypatch, capsys):

@@ -11,7 +11,7 @@ def main() -> int:
     parser.add_argument(
         "--task-dir",
         required=True,
-        help="dynamic runner 输出目录，目录下必须包含 task_result.json。",
+        help="各设备会话目录的父目录，只扫描下一级包含 session_result.json 的目录。",
     )
     parser.add_argument(
         "--output",
@@ -22,7 +22,7 @@ def main() -> int:
         "--serial",
         action="append",
         default=None,
-        help="按 main 设备序列号筛选，可重复传入。默认包含 runner 下全部设备。",
+        help="按 main 设备序列号筛选，可重复传入。默认包含父目录下的全部设备会话。",
     )
     parser.add_argument(
         "--round",
@@ -30,7 +30,7 @@ def main() -> int:
         default=None,
         help="按轮次筛选。默认包含全部轮次。",
     )
-    parser.add_argument("--source", choices=("server", "local"), default="server", help="报告数据来源，默认 server；local 使用本地解析结果。")
+    parser.add_argument("--source", choices=("server", "local"), default="local", help="报告数据来源，默认 local；server 查询已上传的结果。")
 
     args = parser.parse_args()
 

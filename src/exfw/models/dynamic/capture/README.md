@@ -42,6 +42,8 @@ round_end       采集轮次结束快照；按启动的逆序停止持续采集
 | `case_start` | `io_stat`、`proc_memory`、`radar`（reset） |
 | `case_end` | `io_measure`、`io_stat`、`radar`、`proc_memory` |
 
+用例内存快照分别保存为 `logs/proc_memory_start.txt` 和 `logs/proc_memory_end.txt`。解析结果记录 `stage`，Excel「10.内存数据」按阶段各显示一行，「0.结果汇总」使用前后两阶段的有效采样值。
+
 四个字段均须存在，允许将某个列表设为空。可配置项受 `profile.py` 的 `_ALLOWED` 限制，不能重复；`jank_log` 会清空 logcat，启用时必须放在 `round_start` 首位；`radar` 必须同时出现在 `case_start` 和 `case_end`。Trace 采集由用例中的 `self.tracer` 显式包围操作，不由这四个列表启停。
 
 注册表还包含 `broadcasts_history`、`soft_resource` 等采集器，但目前未在 `_ALLOWED` 的阶段列表中开放，仅修改 YAML 不会启用它们。配置变更应考虑报告和解析对产物的依赖。

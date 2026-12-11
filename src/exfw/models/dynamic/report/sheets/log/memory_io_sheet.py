@@ -88,6 +88,7 @@ class LogMemoryIoSheet:
                 "sn",
                 "loop",
                 "case",
+                "stage",
                 {"/proc/meminfo": self.MEMORY_METRICS["/proc/meminfo"]},
                 {"/proc/vmstat": self.MEMORY_METRICS["/proc/vmstat"]},
                 {"/proc/pressure/memory": self.MEMORY_METRICS["/proc/pressure/memory"]},

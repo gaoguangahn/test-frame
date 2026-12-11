@@ -50,8 +50,8 @@ class ReportGenerator:
             session_data.get("extensions", {}).get("dynamic_model", {}).get("task_id")
         )
 
-    def load_report_data(self, task_dir: str, serial=None, round=None, source="server"):
-        """从 dynamic runner 输出目录和结果服务读取并整理报表数据。"""
+    def load_report_data(self, task_dir: str, serial=None, round=None, source="local"):
+        """从结果父目录读取各设备会话，并按指定来源加载指标。"""
 
         self._load_app_map()
         self.dataset = build_report_dataset(
@@ -185,10 +185,10 @@ class ReportGenerator:
 
 
 def generate_performance_report(
-    task_dir: Path, output_file: Path, *, source: str, serial=None, round=None,
+    task_dir: Path, output_file: Path, *, source: str = "local", serial=None, round=None,
     require_metrics: bool = False,
 ) -> Path:
-    """从批次目录生成 Excel，并按同一筛选范围归档卡顿 Trace。"""
+    """从设备会话父目录生成 Excel，并按同一筛选范围归档卡顿 Trace。"""
     reporter = ReportGenerator()
     reporter.load_report_data(str(task_dir), serial=serial, round=round, source=source)
     if require_metrics and not (reporter.trace_data or reporter.log_data):

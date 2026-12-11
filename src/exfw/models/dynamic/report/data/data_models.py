@@ -7,14 +7,13 @@ from typing import Any
 
 @dataclass(frozen=True)
 class DynamicReportTask:
-    """dynamic runner 下一个 pytest 子任务的报告上下文。"""
+    """一个设备 pytest 会话的报告上下文。"""
 
     task_dir: Path
     task_id: str | None
     main_serial: str | None
     session_data: dict[str, Any]
     device_info: dict[str, Any]
-    runner_task: dict[str, Any]
 
 
 @dataclass(frozen=True)
@@ -51,7 +50,7 @@ class ActionStatsSummary:
 class ReportDataset:
     """报表生成前已经读取、整理、路由完成的数据集合。"""
 
-    # API 查询得到的原始用例结果。
+    # 从本地文件或服务端读取的原始用例结果。
     case_results: list[dict[str, Any]]
 
     # 报告公共上下文，只保留报告会用到的测试信息。

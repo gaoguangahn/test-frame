@@ -4,10 +4,9 @@ from typing import Any
 
 from .data_fetcher import ReportDataFetcher
 from .data_loader import (
-    discover_runner_report_tasks,
+    discover_report_tasks,
     load_all_case_records,
     load_all_trace_records,
-    load_task_result,
     normalize_serial_filter,
 )
 from .data_models import ReportDataset
@@ -34,34 +33,32 @@ def build_report_dataset(
     serial: str | list[str] | tuple[str, ...] | None = None,
     round: int | None = None,
     fetcher: ReportDataFetcher | None = None,
-    source: str = "server",
+    source: str = "local",
 ) -> ReportDataset:
-    """读取 runner 输出、本地记录和服务端结果，构造报表数据集。"""
+    """从设备会话父目录读取会话，构造本地或服务端报表数据集。"""
 
     if source not in ("server", "local"):
         raise ValueError(f"不支持的报告数据源：{source}")
-    data_fetcher = fetcher or ReportDataFetcher()
+    data_fetcher = (fetcher or ReportDataFetcher()) if source == "server" else None
     serial_filter = normalize_serial_filter(serial)
 
-    runner_result = load_task_result(runner_output_dir)
-    tasks = discover_runner_report_tasks(
-        runner_output_dir=runner_output_dir,
-        runner_result=runner_result,
+    tasks = discover_report_tasks(
+        runner_output_dir,
         serial_filter=serial_filter,
         require_task_id=source == "server",
     )
 
     if not tasks:
-        raise NoReportData("未发现符合条件的 dynamic runner 子任务。")
+        raise NoReportData("结果父目录下没有符合条件的设备会话。")
 
     all_case_results: list[dict[str, Any]] = []
     trace_records_list: list[list[dict[str, Any]]] = []
     case_records_list: list[list[dict[str, Any]]] = []
 
     for task in tasks:
-        # task_id 已经唯一标识一个 pytest 子任务；设备筛选已在 runner task 发现阶段完成。
+        # task_id 已经唯一标识一个 pytest 会话，设备筛选在目录发现时完成。
         # 这里不再向服务端传 serial，避免服务端在 serial 过滤路径上出错导致整份报告取不到数据。
-        if source == "local":
+        if data_fetcher is None:
             case_results = load_local_results(task, round)
         else:
             case_results = data_fetcher.fetch_case_results(task_id=task.task_id, round=round)
@@ -98,11 +95,9 @@ def build_report_dataset(
 
     action_summary = summarize_action_stats(all_case_results)
     test_info = build_test_info(
-        runner_result=runner_result,
         report_tasks=tasks,
         trace_records=trace_records,
         case_records=case_records,
-        case_results=all_case_results,
         action_summary=action_summary,
     )
 

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from collections import defaultdict
+from math import isfinite
 from typing import Any
 
 from .data_models import ActionStatsSummary, DynamicReportTask
@@ -234,6 +235,7 @@ def route_log_data_by_metric(
             "id": log_row.get("id"),
             "log_file": log_row.get("log_file"),
             "log_name": log_row.get("log_name"),
+            "stage": log_row.get("stage"),
         }
 
         # ==========================================================
@@ -502,37 +504,23 @@ def build_report_devices(report_tasks: list[DynamicReportTask]) -> dict[str, dic
 
 def build_test_info(
     *,
-    runner_result: dict[str, Any],
     report_tasks: list[DynamicReportTask],
     trace_records: list[dict[str, Any]],
     case_records: list[dict[str, Any]],
-    case_results: list[dict[str, Any]],
     action_summary: ActionStatsSummary,
 ) -> dict[str, Any]:
     """构造报告公共上下文，只保留报告会使用的测试信息。"""
 
-    runner_summary = runner_result.get("summary") or {}
-    if not isinstance(runner_summary, dict):
-        runner_summary = {}
-
-    duration_seconds = runner_result.get("duration_seconds")
-    if not isinstance(duration_seconds, (int, float)):
-        task_durations = [
-            task.runner_task.get("duration_seconds")
-            for task in report_tasks
-            if isinstance(task.runner_task.get("duration_seconds"), (int, float))
-        ]
-        duration_seconds = max(task_durations) if task_durations else 0
+    session_durations = [task.session_data.get("duration") for task in report_tasks]
+    duration_seconds = max(
+        (value for value in session_durations
+         if isinstance(value, (int, float)) and not isinstance(value, bool)
+         and isfinite(value) and value >= 0),
+        default=None,
+    )
 
     return {
-        "runner": {
-            "duration_seconds": duration_seconds or 0,
-            "summary": {
-                "total": runner_summary.get("total", len(report_tasks)),
-                "passed": runner_summary.get("passed", 0),
-                "failed": runner_summary.get("failed", 0),
-            },
-        },
+        "duration_seconds": duration_seconds,
         "devices": build_report_devices(report_tasks),
         "case_summary": build_case_summary(report_tasks),
         "trace_records": trace_records,

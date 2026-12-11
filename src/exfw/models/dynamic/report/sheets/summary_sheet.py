@@ -21,7 +21,6 @@ class SummarySheet:
         """结果汇总页，汇总各类性能测试结果。"""
 
         test_info = test_info if isinstance(test_info, dict) else {}
-        total_test_time = self._get_total_test_time(test_info)
         total_swipes = self._get_total_swipes(test_info)
         header_info = self._build_header_info(test_info)
 
@@ -61,13 +60,6 @@ class SummarySheet:
         self.insert_summary_line("0.结果汇总", header_info)
         print("0.结果汇总页 已生成")
 
-    def _get_total_test_time(self, test_info):
-        """获取整次 runner 任务耗时，单位秒。"""
-
-        runner = test_info.get("runner") or {}
-        duration_seconds = runner.get("duration_seconds", 0)
-        return duration_seconds if isinstance(duration_seconds, (int, float)) else 0
-
     def _get_total_swipes(self, test_info):
         """获取整次测试总滑动次数。"""
 
@@ -81,11 +73,11 @@ class SummarySheet:
 
         devices = test_info.get("devices") or {}
         case_summary = test_info.get("case_summary") or {}
-        duration_seconds = self._get_total_test_time(test_info)
+        duration_seconds = test_info.get("duration_seconds")
 
         return {
             "设备数": len(devices),
-            "总测试时间": format_duration(duration_seconds),
+            "总测试时间": format_duration(duration_seconds) if duration_seconds is not None else "-",
             "用例总数": case_summary.get("total", 0),
             "通过率": self._format_pass_rate(case_summary.get("pass_rate", 0)),
             "devices": devices,
@@ -1387,7 +1379,10 @@ class SummarySheet:
     def memory_misc_log(self, summary_data):
         """内存微观指标"""
 
-        proc_summary = summary_data.get("proc_summary") or {}
+        proc_summary = {
+            metric: [value for value in values if value is not None]
+            for metric, values in (summary_data.get("proc_summary") or {}).items()
+        }
 
         mem_mean_value = mem_free_mean_value = ac_anon_mean_value = "-"
         inac_anon_mean_value = ac_file_mean_value = inac_file_mean_value = (

@@ -247,6 +247,7 @@ class ProcMemoryCollector(InstantCollector):
     """进程内存采集器"""
 
     name = "proc_memory"
+    stage_filenames = {"start": "proc_memory_start.txt", "end": "proc_memory_end.txt"}
 
     def __init__(self, logger: Logger | None = None):
         super().__init__(logger=logger)
@@ -258,7 +259,7 @@ class ProcMemoryCollector(InstantCollector):
             self.logger.error(f"[{self.name}] device is None or invalid, skip collect.")
             return None
 
-        filename = "proc_memory.txt"
+        filename = self.stage_filenames[context["stage"]]
         file_path = self.build_path(context, filename)
 
         start_time = time.time()

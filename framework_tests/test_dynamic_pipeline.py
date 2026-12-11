@@ -4,7 +4,10 @@ import subprocess
 import sys
 from types import SimpleNamespace
 
-from exfw.models.dynamic.capture.profile import load_capture_profile
+from openpyxl import load_workbook
+
+from exfw.models.dynamic.capture.profile import CaptureProfile, load_capture_profile
+from exfw.models.dynamic.capture.service import DynamicModelCaptureService
 from exfw.models.dynamic.analyse.profile import load_analysis_profile
 from exfw.models.dynamic.result.processor import DynamicResultProcessor
 from exfw.pytest_framework.result.store import SessionResultStore
@@ -25,6 +28,48 @@ def test_profiles_keep_existing_capture_and_parser_defaults():
 
 def make_store(tmp_path):
     return SessionResultStore(SimpleNamespace(output_dir=tmp_path, testbed_name=None, config_path=tmp_path / "project.yaml", artifact_layout="plain", device_specs=()))
+
+
+def test_proc_memory_saves_both_stages_and_reports_all_samples(tmp_path, monkeypatch):
+    task_dir = tmp_path / "device"
+    logs_dir = task_dir / "logs"
+    logs_dir.mkdir(parents=True)
+    legacy = logs_dir / "proc_memory.txt"
+    legacy.write_text("MemAvailable: 9000 kB\n", encoding="utf-8")
+    samples = iter(("MemAvailable: 1024 kB\n", "MemAvailable: 3072 kB\n"))
+    device = SimpleNamespace(shell=lambda command, timeout: next(samples))
+    monkeypatch.setattr("exfw.aw.logcat.base_collector.adbutils.adb.device", lambda serial: device)
+    capture = DynamicModelCaptureService(profile=CaptureProfile((), (), ("proc_memory",), ("proc_memory",)))
+    capture.start_case_capture(serial="SN", logs_dir=logs_dir)
+    capture.stop_case_capture(serial="SN", logs_dir=logs_dir)
+    assert {path.name for path in logs_dir.iterdir()} == {"proc_memory_start.txt", "proc_memory_end.txt"}
+    assert "1024" in (logs_dir / "proc_memory_start.txt").read_text(encoding="utf-8")
+    assert "3072" in (logs_dir / "proc_memory_end.txt").read_text(encoding="utf-8")
+
+    case_context = {"round": 1, "case_id": "demo", "nodeid": "test_demo", "case": "test_demo"}
+    processor = DynamicResultProcessor(task_dir, make_store(task_dir))
+    try:
+        processor.submit_case_result(case_context, log_path=logs_dir, trace_path=None)
+    finally:
+        processor.shutdown()
+    parsed = json.loads((task_dir / "parsed_results.json").read_text(encoding="utf-8"))
+    entries = parsed["rounds"][0]["cases"][0]["log_results"]
+    assert {entry["stage"]: entry["data"]["parse_proc_memory"]["/proc/meminfo.MemAvailable"] for entry in entries} == {
+        "start": 1024, "end": 3072,
+    }
+
+    report = ReportGenerator()
+    report.load_report_data(str(tmp_path), source="local")
+    output = tmp_path / "report.xlsx"
+    report.generate_report(output)
+    book = load_workbook(output, read_only=True)
+    try:
+        rows = list(book["10.内存数据"].values)
+        assert rows[0][:4] == ("sn", "loop", "case", "stage")
+        assert [row[2:4] for row in rows[2:]] == [("test_demo", "start"), ("test_demo", "end")]
+        assert any(row[1:4] == ("MemAvailable 均值", "-", 2) for row in book["0.结果汇总"].values)
+    finally:
+        book.close()
 
 
 def test_offline_analysis_saved_without_creating_uploader(tmp_path):
@@ -67,7 +112,7 @@ def test_local_report_loads_only_selected_round_without_server_id(tmp_path):
     parsed = {"rounds": [{"round": r, "round_logs": [{"success": True}], "cases": [{"case_id": "a", "nodeid": "test_a", "case_name": "test_a", "log_results": [], "trace_results": []}]} for r in (1, 2)]}
     (tmp_path / "parsed_results.json").write_text(json.dumps(parsed), encoding="utf-8")
     session = {"artifact_layout": "round", "rounds": [{"round": r, "cases": [{"case_id": "a", "nodeid": "test_a", "artifacts": {"case_dir": f"round_{r:03d}/test_a"}}]} for r in (1, 2)]}
-    task = DynamicReportTask(tmp_path, None, "SN", session, {}, {})
+    task = DynamicReportTask(tmp_path, None, "SN", session, {})
     results = load_local_results(task, 2)
     assert {item["case"] for item in results} == {"test_a", "__round_logs__"}
     assert {item["round"] for item in results} == {2}
@@ -102,8 +147,6 @@ def dynamic_case_capture(request, case_artifacts, dynamic_case_result_reporter):
     assert dynamic["processing"]["upload"] == {"disabled": 1}
     assert (output / "parsed_results.json").is_file()
     assert session["rounds"][0]["cases"][0]["extensions"]["dynamic_model"]["analysis"]["status"] == "completed"
-    runner = {"output_dir": ".", "summary": {"total": 1, "passed": 1, "failed": 0}, "tasks": [{"output_dir": "out", "main_serial": "fake"}]}
-    (tmp_path / "task_result.json").write_text(json.dumps(runner), encoding="utf-8")
     dataset = build_report_dataset(runner_output_dir=str(tmp_path), source="local")
     assert len(dataset.case_results) == 1
     assert dataset.case_results[0]["case"] == "test_ok"

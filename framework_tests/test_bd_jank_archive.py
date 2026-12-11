@@ -17,7 +17,7 @@ def _task(root: Path, serial: str) -> DynamicReportTask:
         for name in (f"demo_loop{number}_AppSwipe1.pftrace", f"demo_loop{number}_AppSwipe2.pftrace", f"demo_loop{number}_AppLaunch1.pftrace", f"demo_loop{number}_AppExit1.pftrace", f"demo_loop{number}_AppClick1.pftrace"):
             (traces / name).write_text(f"{serial}-{number}-{name}")
         cases.append({"round": number, "cases": [{"case_name": "test_demo", "artifacts": {"case_dir": relative}}]})
-    return DynamicReportTask(root, "task", serial, {"rounds": cases}, {}, {})
+    return DynamicReportTask(root, "task", serial, {"rounds": cases}, {})
 
 
 def test_selection_matches_summary_and_round():

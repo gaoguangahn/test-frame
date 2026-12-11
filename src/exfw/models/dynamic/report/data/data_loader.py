@@ -76,6 +76,27 @@ def normalize_serial_filter(serial: str | list[str] | tuple[str, ...] | None) ->
     return serials or None
 
 
+def discover_report_tasks(
+    results_dir: str | Path,
+    serial_filter: set[str] | None = None,
+    *,
+    require_task_id: bool = False,
+) -> list[DynamicReportTask]:
+    """从结果父目录的直接子目录读取设备会话。"""
+    root = Path(results_dir)
+    if not root.is_dir():
+        return []
+
+    tasks = []
+    for task_dir in sorted(root.iterdir()):
+        if not task_dir.is_dir():
+            continue
+        task = _load_report_task(task_dir, serial_filter, require_task_id=require_task_id)
+        if task is not None:
+            tasks.append(task)
+    return tasks
+
+
 def discover_runner_report_tasks(
     runner_output_dir: str | Path,
     runner_result: dict[str, Any],
@@ -107,35 +128,52 @@ def discover_runner_report_tasks(
             old_runner_output_path=old_runner_output_path,
         )
 
-        device_info = load_main_device_info(task_dir)
-        main_serial = device_info.get("serial") or raw_task.get("main_serial")
-
-        if serial_filter is not None and main_serial not in serial_filter:
-            continue
-
-        try:
-            session_data = load_session_result(task_dir)
-        except (OSError, ValueError, TypeError):
-            continue
-        task_id = session_data.get("extensions", {}).get("dynamic_model", {}).get(
-            "task_id"
+        task = _load_report_task(
+            task_dir, serial_filter,
+            require_task_id=require_task_id, fallback_serial=raw_task.get("main_serial"),
         )
-
-        if require_task_id and (not isinstance(task_id, str) or not task_id):
-            continue
-
-        report_tasks.append(
-            DynamicReportTask(
-                task_dir=task_dir,
-                task_id=task_id,
-                main_serial=main_serial if isinstance(main_serial, str) else None,
-                session_data=session_data,
-                device_info=device_info,
-                runner_task=raw_task,
-            )
-        )
-
+        if task is not None:
+            report_tasks.append(task)
     return report_tasks
+
+
+def _load_report_task(
+    task_dir: Path,
+    serial_filter: set[str] | None,
+    *,
+    require_task_id: bool,
+    fallback_serial: str | None = None,
+) -> DynamicReportTask | None:
+    try:
+        session_data = load_session_result(task_dir)
+    except (OSError, ValueError, TypeError):
+        return None
+
+    device_info = load_main_device_info(task_dir)
+    main_serial = device_info.get("serial") or fallback_serial
+    devices = session_data.get("devices")
+    if not main_serial and isinstance(devices, list):
+        main_serial = next(
+            (device.get("serial") for device in devices
+             if isinstance(device, dict) and device.get("name") == "main"),
+            None,
+        )
+    main_serial = main_serial if isinstance(main_serial, str) else None
+    if serial_filter is not None and main_serial not in serial_filter:
+        return None
+
+    dynamic = (session_data.get("extensions") or {}).get("dynamic_model") or {}
+    task_id = dynamic.get("task_id")
+    if require_task_id and (not isinstance(task_id, str) or not task_id):
+        return None
+
+    return DynamicReportTask(
+        task_dir=task_dir,
+        task_id=task_id,
+        main_serial=main_serial,
+        session_data=session_data,
+        device_info=device_info,
+    )
 
 
 def _get_old_runner_output_path(runner_result: dict[str, Any]) -> Path | None:

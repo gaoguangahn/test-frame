@@ -118,19 +118,21 @@ runner 在终端显示各测试床的执行进度，结束后打印失败用例�
 
 汇总页的性能雷达动效以框架记录的操作作为总次数：启退使用 `start_app`、`start_pkg` 和手势 `home(method="swipe")`，下拉通控使用 `open_control` 和 `open_notification`，桌面滑动和下拉搜索分别使用 `home_slide` 和 `home_search_slide`。负一屏用 `self.device.hiboard_slide(direction=Direction.RIGHT)` 滑入、`Direction.LEFT` 滑出，两个方向合并统计。卡顿分档和千小时指标的计时仍来自性能雷达。历史结果缺少对应操作记录时，总动效次数显示 0，百次指标显示 `-`。
 
-可以关闭 `runner.generate_report` 后择时手动出 Excel，也可使用已有批次重出报告。将例子中的路径换成实际含有 `task_result.json` 的批次目录。
+可以关闭 `runner.generate_report` 后择时手动出 Excel。将要合并的设备会话目录放到同一个父目录，再把父目录传给报告命令。每个设备目录包含 `session_result.json` 和本地解析结果 `parsed_results.json`。单设备也传其父目录。汇总页的总测试时间取设备会话中的最长用时，通过率按所有设备的通过用例数和总用例数合并计算。
+
+执行结果 HTML 使用 runner 批次目录及其中的 `task_result.json`。
 
 ```powershell
 $batchDir = "outputs/BVL-AN00/11.0.0.115_20261130_143000"
-uv run python -m exfw.models.dynamic.report --task-dir $batchDir --output "$batchDir/round_1.xlsx" --source local --round 1
+uv run python -m exfw.models.dynamic.report --task-dir $batchDir --output "$batchDir/round_1.xlsx" --round 1
 uv run python -m exfw.models.dynamic.result.execution_html --task-dir $batchDir
 ```
 
 | Excel 报告参数 | 用途与默认值 |
 | --- | --- |
-| `--task-dir PATH` | 必填。传入含 `task_result.json` 的批次目录。 |
+| `--task-dir PATH` | 必填。传入设备会话目录的父目录，扫描下一级目录中的 `session_result.json`。 |
 | `--output PATH` | 必填。Excel 文件路径。 |
-| `--source local\|server` | 用 `local` 读取本地结果。默认 `server`，按已上传测试的 task ID 查询服务端。 |
+| `--source local\|server` | 默认 `local`，读取本地解析结果。指定 `server` 时按会话中的 task ID 查询已上传的结果。 |
 | `--serial SN` | 只纳入指定主设备，可重复传入。默认包含全部设备。 |
 | `--round N` | 只纳入指定轮次。默认包含全部轮次。 |
 
