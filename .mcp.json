@@ -1,0 +1,14 @@
+{
+  "mcpServers": {
+    "exfw-device": {
+      "command": "uv",
+      "args": [
+        "run",
+        "--no-sync",
+        "python",
+        "-m",
+        "exfw.mcp"
+      ]
+    }
+  }
+}

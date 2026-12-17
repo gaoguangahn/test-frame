@@ -22,6 +22,11 @@ dependencies = [
     "perfetto>=0.58.2",
 ]
 
+[project.optional-dependencies]
+mcp = [
+    "mcp>=1.12,<2",
+]
+
 [dependency-groups]
 dev = [
     "weditor>=0.7.3",

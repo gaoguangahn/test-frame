@@ -4,6 +4,7 @@ EXFW 基于 pytest。测试人员在项目配置中定义测试床，在 Python 
 
 | 要做什么 | 从哪里开始 |
 | --- | --- |
+| 在 Agent 中描述用例，按需连接手机生成脚本 | [本地 MCP 和生成指引](docs/ai/README.md) |
 | 写一条手机操作用例，调试或重复执行 | 本页「运行第一条设备用例」 |
 | 测启动、滑动等性能，采集 Trace，生成 Excel | [动态模型使用指南](src/exfw/models/dynamic/README.md) |
 | 测显示亮度、环境光和温控，观察显示日志 | [显示模型使用指南](src/exfw/models/display/README.md) |

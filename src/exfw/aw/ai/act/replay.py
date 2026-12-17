@@ -9,7 +9,7 @@ from dataclasses import asdict, dataclass, field, replace
 from ..runtime import Tool, ToolResult
 
 from ..device_tools import TARGET_CAPABILITIES, DeviceAction, DeviceTools, TargetUnavailable
-from ..observation import MAX_CONTROLS, MAX_PAGE_TEXT, Control, Screen
+from exfw.aw.observation import MAX_CONTROLS, MAX_PAGE_TEXT, Control, Screen
 
 _ACTION_ARGUMENTS = {
     "open_app": ("name",), "click": (), "long_click": (), "input_text": ("text",),

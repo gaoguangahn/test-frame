@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from exfw.aw.device import AdbDriver
 
 from .runtime import AgentError, Tool, ToolResult
-from .observation import (
+from exfw.aw.observation import (
     MAX_CONTROLS,
     Control,
     Screen,

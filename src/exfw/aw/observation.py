@@ -75,11 +75,15 @@ class Screen:
 
 
 def read_screen(device: AdbDriver, revision: int) -> Screen:
+    return read_tree(device, revision)[0]
+
+def read_tree(device: AdbDriver, revision: int):
+    """保留摘要与交互节点的对应关系，供同一轮观察按需查详情。"""
     package, activity = device.top_activity()
     size = device.get_screen_size()
     xml = device.dump_ui_hierarchy(compressed=False)
     if not xml or not xml.strip():
-        return Screen(f"obs_{revision}", package, activity, size, (), (), (), False)
+        return Screen(f"obs_{revision}", package, activity, size, (), (), (), False), etree.Element("hierarchy"), ()
     root = etree.fromstring(xml.encode("utf-8"))
     if root.tag != "hierarchy":
         raise ValueError("Android UI 层级缺少 hierarchy 根节点")
@@ -88,7 +92,7 @@ def read_screen(device: AdbDriver, revision: int) -> Screen:
     secure_regions = []
     child_labels = {}
     for node in root.iter("node"):
-        bounds = _visible_bounds(node, size)
+        bounds = visible_bounds(node, size)
         if bounds is None:
             continue
         secure = node.get("password") == "true"
@@ -113,10 +117,10 @@ def read_screen(device: AdbDriver, revision: int) -> Screen:
     return Screen(
         f"obs_{revision}", package, activity, size, nodes,
         tuple(dict.fromkeys(labels)), tuple(secure_regions), True,
-    )
+    ), root, tuple(node for node, _, _ in controls)
 
 
-def _visible_bounds(node: etree._Element, size: tuple[int, int]) -> Bounds | None:
+def visible_bounds(node: etree._Element, size: tuple[int, int]) -> Bounds | None:
     match = _BOUNDS.fullmatch(node.get("bounds", ""))
     if match is None or node.get("visible-to-user") == "false":
         return None
@@ -191,7 +195,7 @@ def _row_context(node: etree._Element, size: tuple[int, int]) -> tuple[str, str]
             if sibling is branch:
                 continue
             for child in sibling.iter("node"):
-                if _states(child) or child.get("password") == "true" or _visible_bounds(child, size) is None:
+                if _states(child) or child.get("password") == "true" or visible_bounds(child, size) is None:
                     continue
                 if label := _label(child):
                     labels.append((label, child.get("resource-id", "").rsplit("/", 1)[-1]))
