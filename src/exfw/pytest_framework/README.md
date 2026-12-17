@@ -93,7 +93,7 @@ exfw.pytest_framework/
 |---|---|
 | `tasks.py` | 定义 `RoundContext` 和 `RoundTask` 协议。 |
 | `runner.py` | 管理 round 生命周期任务，执行 `before_round()` / `after_round()`。 |
-| `scheduler.py` | 在传入 `--rounds` 时接管 pytest 执行循环，实现多轮执行和 round fixture 生命周期控制。 |
+| `scheduler.py` | 在配置 `execution.rounds` 时接管 pytest 执行循环，实现多轮执行和 round fixture 生命周期控制。 |
 
 ## 如何启用
 
@@ -117,8 +117,9 @@ pytest_plugins = [
 |---|---|
 | `--project-config PATH` | 项目 YAML 路径；默认从 pytest 根目录向上查找 `project.yaml`。 |
 | `--testbed NAME` | 选择配置文件中的测试床。 |
-| `--output-dir PATH` | 结果根目录，默认为 `outputs`。选定测试床时，在该目录下按测试床名保存会话结果。 |
-| `--rounds COUNT` | 按测试套执行的轮数；未指定时不启用 round 调度。 |
+| `--task-id ID` | 指定批次任务 ID，省略时自动生成。 |
+
+在 YAML 顶层设置 `execution: {output_dir: artifacts, name: demo, rounds: 3}`。
 
 示例：
 
@@ -126,8 +127,7 @@ pytest_plugins = [
 pytest test_models/dynamic_model/tests \
   --project-config project.yaml \
   --testbed lab_a \
-  --rounds 3 \
-  --output-dir artifacts
+  --task-id 10086
 ```
 
 ---
@@ -283,7 +283,7 @@ def test_device(devices):
 
 当前轮次编号。
 
-未启用 `--rounds` 时默认为 `1`。
+未启用 `execution.rounds` 时默认为 `1`。
 
 ```python
 def test_round(current_round):
@@ -492,12 +492,12 @@ class TestDevice(BaseTestCase):
 
 ## 多轮执行能力
 
-传入 `--rounds` 后，`RoundSchedulerPlugin` 会接管 pytest 默认执行循环。
+配置 `execution.rounds` 后，`RoundSchedulerPlugin` 会接管 pytest 默认执行循环。
 
 示例：
 
 ```bash
-pytest tests --rounds 3
+pytest tests --project-config project.yaml
 ```
 
 执行顺序：
@@ -626,7 +626,7 @@ outputs/
       <case_id>/                # 截图、日志等原始产物
 ```
 
-截图、日志等产物由实际写入方创建用例目录。未传 `--rounds` 时执行一次，用例产物仍归入 `round_001`。无设备会话直接使用结果根目录。同一测试床的调试目录可复用，历史产物会留在原位置。
+截图、日志等产物由实际写入方创建用例目录。未传 `execution.rounds` 时执行一次，用例产物仍归入 `round_001`。无设备会话直接使用结果根目录。同一测试床的调试目录可复用，历史产物会留在原位置。
 
 ### case id 规则
 

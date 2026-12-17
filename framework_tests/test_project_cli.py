@@ -10,10 +10,11 @@ def make_project(root, beds='''  lab_a:
     devices: [{name: main, serial: SN_A, driver: adb}]
 '''):
     (root / 'pyproject.toml').write_text('[tool.pytest.ini_options]\n', encoding='utf-8')
-    (root / 'project.yaml').write_text('''test_models:
+    (root / 'project.yaml').write_text('''execution: {output_dir: results, name: demo}
+test_models:
   dynamic_model:
-    upload: {enabled: true}
-    runner: {output_dir: results, name: demo, case_dir: ., rounds: 1}
+    upload: {enabled: false}
+    runner: {case_dir: .}
 testbeds:
 ''' + beds, encoding='utf-8')
     (root / 'conftest.py').write_text('''
@@ -21,16 +22,11 @@ from pathlib import Path
 import pytest
 from exfw.models.dynamic.capture.service import DynamicModelCaptureService
 import exfw.models.dynamic.result.processor as processor
-import exfw.models.dynamic.dynamic_pytest.plugin as plugin
 pytest_plugins = ["exfw.pytest_framework.plugin", "exfw.models.dynamic.dynamic_pytest.plugin"]
-def id_from_server():
-    Path("server_called").write_text("yes")
-    return "server-id"
-plugin._create_case_result_task_id = id_from_server
-class FakeUpload:
-    def submit(self, payload, success, failure): pass
-    def close(self): pass
-processor.DynamicUploadService = FakeUpload
+def upload(self, task_id):
+    Path("server_called").write_text(task_id)
+    return {"status": "completed", "task_id": task_id}
+processor.DynamicResultProcessor.upload_session = upload
 def before(self, **kwargs): Path("round_started").write_text("yes")
 def after(self, **kwargs): pass
 DynamicModelCaptureService.start_round_capture = before
@@ -54,6 +50,17 @@ def test_artifact(case_artifacts):
 ''', encoding='utf-8')
 
 
+def options(root, *, upload=False, analysis=True, rounds=None, name="demo", parent="results"):
+    import yaml
+    path = root / "project.yaml"
+    data = yaml.safe_load(path.read_text(encoding="utf8"))
+    data["execution"] = dict(name=name, output_dir=parent, rounds=rounds)
+    model = data["test_models"]["dynamic_model"]
+    model["analysis"] = dict(enabled=analysis)
+    model["upload"] = dict(enabled=upload)
+    path.write_text(yaml.safe_dump(data), encoding="utf8")
+
+
 def run_pytest(root, *args, env=None):
     environ = dict(os.environ, PYTHONIOENCODING="utf-8")
     environ.pop('EXFW_RUNNER_MODE', None)
@@ -66,7 +73,7 @@ def test_default_debug_auto_device_offline_and_no_round(tmp_path):
     make_project(tmp_path)
     result = run_pytest(tmp_path)
     assert result.returncode == 0, result.stdout + result.stderr
-    output = tmp_path / 'outputs' / 'lab_a'
+    output = tmp_path / 'results' / 'demo' / 'lab_a'
     session = json.loads((output / 'session_result.json').read_text(encoding='utf-8'))
     assert session['testbed'] == 'lab_a'
     assert session['extensions']['dynamic_model']['analysis_enabled'] is True
@@ -81,10 +88,11 @@ def test_default_debug_auto_device_offline_and_no_round(tmp_path):
 
 def test_debug_explicit_rounds_and_output_parent(tmp_path):
     make_project(tmp_path)
-    result = run_pytest(tmp_path, '--rounds', '1', '--output-dir', 'custom')
+    options(tmp_path, rounds=1, parent='custom')
+    result = run_pytest(tmp_path)
     assert result.returncode == 0, result.stdout + result.stderr
     assert (tmp_path / 'round_started').is_file()
-    assert (tmp_path / 'custom' / 'lab_a' / 'session_result.json').is_file()
+    assert (tmp_path / 'custom' / 'demo' / 'lab_a' / 'session_result.json').is_file()
 
 
 def test_multiple_beds_need_selection(tmp_path):
@@ -97,7 +105,7 @@ def test_multiple_beds_need_selection(tmp_path):
     assert missing.returncode != 0 and '--testbed' in missing.stderr
     chosen = run_pytest(tmp_path, '--testbed', 'lab_b')
     assert chosen.returncode == 0, chosen.stdout + chosen.stderr
-    session = json.loads((tmp_path / 'outputs' / 'lab_b' / 'session_result.json').read_text(encoding='utf-8'))
+    session = json.loads((tmp_path / 'results' / 'demo' / 'lab_b' / 'session_result.json').read_text(encoding='utf-8'))
     assert session['testbed'] == 'lab_b'
 
 
@@ -107,9 +115,10 @@ def test_runner_child_uses_testbed_directory_and_configured_upload(tmp_path, mon
 
     make_project(tmp_path)
     monkeypatch.setattr("exfw.models.dynamic.runner.batch.read_main_build", lambda _: ("Model", "Build"))
+    options(tmp_path, upload=True, rounds=1)
     config, (task,) = load_dynamic_runner_plan(tmp_path / "project.yaml")
     command = build_pytest_command(runner_config=config, task=task)
-    assert "--dynamic-upload=true" in command
+    assert command[command.index("--task-id") + 1] == config.task_id
     env = dict(os.environ, EXFW_RUNNER_MODE="1")
     result = subprocess.run(command, cwd=tmp_path, env=env, capture_output=True,
                             text=True, encoding="utf-8", errors="replace", timeout=30)
@@ -117,31 +126,35 @@ def test_runner_child_uses_testbed_directory_and_configured_upload(tmp_path, mon
     assert result.returncode == 0, result.stdout + result.stderr
     data = json.loads((device_dir / 'session_result.json').read_text(encoding='utf-8'))
     assert data['extensions']['dynamic_model']['upload_enabled'] is True
-    assert data['extensions']['dynamic_model']['task_id'] == 'server-id'
-    assert (tmp_path / 'server_called').is_file()
+    assert data['extensions']['dynamic_model']['task_id'] == config.task_id
+    assert (tmp_path / 'server_called').read_text() == config.task_id
     assert not (device_dir / 'lab_a').exists()
 
 
 def test_direct_pytest_can_enable_upload(tmp_path):
     make_project(tmp_path)
-    result = run_pytest(tmp_path, "--dynamic-upload=true")
+    options(tmp_path, upload=True)
+    result = run_pytest(tmp_path, "--task-id", "10086")
     assert result.returncode == 0, result.stdout + result.stderr
-    assert (tmp_path / "server_called").is_file()
+    assert (tmp_path / "server_called").read_text() == "10086"
 
 
 def test_disable_analysis_keeps_round_capture_and_rejects_upload(tmp_path):
     make_project(tmp_path)
-    invalid = run_pytest(tmp_path, "--dynamic-analysis=false", "--dynamic-upload=true")
+    options(tmp_path, analysis=False, upload=True, name="invalid")
+    invalid = run_pytest(tmp_path)
     assert invalid.returncode == 4
     assert "必须同时启用解析" in invalid.stderr
     assert not (tmp_path / "server_called").exists()
 
-    result = run_pytest(tmp_path, "--rounds", "1", "--dynamic-analysis=false")
+    options(tmp_path, analysis=False, rounds=1)
+    result = run_pytest(tmp_path, "--task-id", "offline")
     assert result.returncode == 0, result.stdout + result.stderr
     assert (tmp_path / "round_started").is_file()
-    output = tmp_path / "outputs" / "lab_a"
+    output = tmp_path / "results" / "demo" / "lab_a"
     session = json.loads((output / "session_result.json").read_text(encoding="utf-8"))
     dynamic = session["extensions"]["dynamic_model"]
+    assert dynamic["task_id"] == "offline"
     assert dynamic["analysis_enabled"] is False and dynamic["upload_enabled"] is False
     assert dynamic["processing"]["analysis"] == {"disabled": 1}
     assert dynamic["processing"]["upload"] == {"disabled": 1}
@@ -154,17 +167,17 @@ def test_generic_pytest_does_not_autoselect_device(tmp_path):
     (tmp_path / 'test_case.py').write_text('def test_plain(run_config):\n    assert run_config.testbed_name is None\n    assert not run_config.device_specs\n', encoding='utf-8')
     result = run_pytest(tmp_path)
     assert result.returncode == 0, result.stdout + result.stderr
-    assert (tmp_path / 'outputs' / 'session_result.json').is_file()
+    assert (tmp_path / 'results' / 'demo' / 'session_result.json').is_file()
 
 
-def test_debug_directory_is_reused_without_deleting_user_files(tmp_path):
+def test_named_directory_rejects_duplicate_without_deleting_user_files(tmp_path):
     make_project(tmp_path)
-    target = tmp_path / 'outputs' / 'lab_a'
+    target = tmp_path / 'results' / 'demo' / 'lab_a'
     target.mkdir(parents=True)
     marker = target / 'previous.trace'
     marker.write_text('keep', encoding='utf-8')
     result = run_pytest(tmp_path)
-    assert result.returncode == 0, result.stdout + result.stderr
+    assert result.returncode != 0 and 'execution.name' in result.stderr
     assert marker.read_text(encoding='utf-8') == 'keep'
 
 
@@ -201,7 +214,7 @@ class TestDevice(GenericCase):
     result = run_pytest(tmp_path, '--testbed', 'lab_a')
     assert result.returncode == 1, result.stdout + result.stderr
     assert '[DEVICE_UNAVAILABLE]' in result.stdout and 'SN_OFF' in result.stdout
-    session = json.loads((tmp_path / 'outputs' / 'lab_a' / 'session_result.json').read_text(encoding='utf-8'))
+    session = json.loads((tmp_path / 'results' / 'demo' / 'lab_a' / 'session_result.json').read_text(encoding='utf-8'))
     assert [case['outcome'] for case in session['rounds'][0]['cases']] == ['passed', 'failed', 'passed']
 
 
@@ -218,3 +231,13 @@ def test_runner_uses_default_project_config_from_parent(tmp_path, monkeypatch):
     monkeypatch.setattr(runner, 'load_dynamic_runner_plan', fake_load)
     assert runner.main([]) == 2
     assert seen == [tmp_path / 'project.yaml']
+
+
+def test_collection_does_not_reserve_output_or_upload(tmp_path):
+    make_project(tmp_path)
+    options(tmp_path, upload=True, rounds=2)
+    result = run_pytest(tmp_path, "--collect-only")
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert not (tmp_path / "results").exists()
+    assert not (tmp_path / "server_called").exists()
+    assert not (tmp_path / "round_started").exists()

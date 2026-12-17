@@ -21,16 +21,9 @@ class RoundSchedulerPlugin:
 
     @pytest.hookimpl(tryfirst=True)
     def pytest_runtestloop(self, session: pytest.Session) -> bool | None:
-        """
-        仅当用户传入 --rounds 时，接管 pytest 的默认执行循环。
-
-        未传 --rounds 时返回 None，让 pytest 按默认逻辑执行测试。
-        """
+        """由 execution.rounds 决定是否接管 pytest 默认循环。"""
         config = session.config
-        rounds = config.getoption("--rounds")
-
-        # 未显式指定 --rounds：
-        # 不启用 round 采集，也绝不能接管 pytest 默认执行流程。
+        rounds = config.stash[EXFW_RUN_CONFIG_KEY].rounds
         if rounds is None:
             return None
 

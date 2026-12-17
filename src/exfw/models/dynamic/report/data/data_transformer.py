@@ -122,6 +122,7 @@ def route_trace_data_by_metric(
             "case_name": trace_row.get("case"),
             "trace_file": trace_row.get("trace_file"),
             "trace_name": trace_row.get("trace_name"),
+            "scene": trace_row.get("scene") or "",
             "metric": metric,
             "trace_start": trace_info.get("trace_start"),
             "trace_end": trace_info.get("trace_end"),

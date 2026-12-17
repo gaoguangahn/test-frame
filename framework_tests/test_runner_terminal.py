@@ -66,15 +66,15 @@ def test_final_summary_keeps_live_failures_even_when_session_results_are_incompl
 
 
 def test_pytest_events_and_native_failure_report(tmp_path):
-    (tmp_path / "project.yaml").write_text("{}\n", encoding="utf-8")
+    (tmp_path / "project.yaml").write_text("execution: {output_dir: ., name: output, rounds: 2}\n", encoding="utf-8")
     (tmp_path / "conftest.py").write_text('pytest_plugins = ["exfw.pytest_framework.plugin"]\n', encoding="utf-8")
     (tmp_path / "test_example.py").write_text('def test_ok(): pass\ndef test_bad(): assert False\n', encoding="utf-8")
     output = tmp_path / "output"
     events_file = tmp_path / "events.jsonl"
     env = dict(os.environ, EXFW_PROGRESS_FILE=str(events_file), EXFW_RUNNER_MODE="1")
     cmd = [sys.executable, "-m", "pytest", "-p", "exfw.models.dynamic.dynamic_pytest.progress_events",
-           str(tmp_path / "test_example.py"), "-q", "-p", "no:cacheprovider", "--rounds", "2",
-           "--project-config", str(tmp_path / "project.yaml"), "--output-dir", str(output)]
+           str(tmp_path / "test_example.py"), "-q", "-p", "no:cacheprovider",
+           "--project-config", str(tmp_path / "project.yaml")]
     proc = subprocess.run(cmd, cwd=tmp_path, env=env, text=True, encoding="utf-8", errors="replace", capture_output=True, timeout=30)
     assert proc.returncode == 1, proc.stdout + proc.stderr
     events = [json.loads(line) for line in events_file.read_text(encoding="utf-8").splitlines()]
@@ -88,7 +88,8 @@ def test_pytest_events_and_native_failure_report(tmp_path):
 def test_runner_two_subprocesses_and_final_failures(tmp_path):
     from exfw.models.dynamic.runner.config import DynamicRunnerConfig, DynamicRunnerTask
     from exfw.models.dynamic.runner.main import run_tasks
-    (tmp_path / "project.yaml").write_text('''testbeds:
+    (tmp_path / "project.yaml").write_text('''execution: {output_dir: ., name: out, rounds: 2}
+testbeds:
   one:
     devices: [{name: main, serial: A, driver: adb}]
   two:
@@ -142,7 +143,8 @@ def test_bad(test_logger, caplog):
     env = dict(os.environ)
     env.pop("EXFW_RUNNER_MODE", None)
     env.pop("EXFW_PROGRESS_FILE", None)
-    normal = subprocess.run(base + ["--output-dir", str(tmp_path / "normal")], cwd=tmp_path, env=env, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30)
+    (tmp_path / "project.yaml").write_text("execution: {output_dir: ., name: normal}", encoding="utf8")
+    normal = subprocess.run(base + [], cwd=tmp_path, env=env, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30)
     assert normal.returncode == 1 and "AssertionError" in normal.stdout
     assert "PASS_DEBUG_MARKER" not in normal.stdout + normal.stderr
     normal_dir = tmp_path / "normal"
@@ -152,7 +154,8 @@ def test_bad(test_logger, caplog):
     assert "MODULE_INFO_MARKER" in saved
     assert "\nCASE_PRINT_MARKER\n" in saved
     assert "AssertionError" in saved
-    verbose = subprocess.run(base + ["--output-dir", str(tmp_path / "verbose"), "--log-cli-level=DEBUG"], cwd=tmp_path, env=env, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30)
+    (tmp_path / "project.yaml").write_text("execution: {output_dir: ., name: verbose}", encoding="utf8")
+    verbose = subprocess.run(base + ["--log-cli-level=DEBUG"], cwd=tmp_path, env=env, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30)
     assert verbose.returncode == 1
     assert any("DEBUG" in line and line.endswith("CASE_DEBUG_MARKER") for line in verbose.stdout.splitlines())
     assert "PASS_DEBUG_MARKER" in verbose.stdout

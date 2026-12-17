@@ -29,6 +29,8 @@ class RunConfig:
     device_specs: tuple[DeviceSpec, ...]
     output_dir: Path
     project_config: dict[str, Any] = field(default_factory=dict)
+    rounds: int | None = None
+    task_id: str = ""
 
     @property
     def project_root(self) -> Path:

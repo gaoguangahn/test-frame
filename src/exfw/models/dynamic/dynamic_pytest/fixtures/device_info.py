@@ -1,3 +1,4 @@
+"""采集本次主设备信息，写入后异步注册设备。"""
 from __future__ import annotations
 
 import json
@@ -14,6 +15,7 @@ def dynamic_main_device_info(
     run_config: RunConfig,
     device_specs: tuple[DeviceSpec, ...],
     devices,
+    pytestconfig,
 ) -> dict[str, Any]:
     """获取动态模型 main 设备信息，并保存到本次任务目录。"""
 
@@ -53,4 +55,8 @@ def dynamic_main_device_info(
         encoding="utf-8",
     )
 
+    from ..runtime import get_dynamic_model_runtime
+    runtime = get_dynamic_model_runtime(pytestconfig)
+    if runtime.config.processing.upload_enabled and runtime.case_result_reporter:
+        runtime.case_result_reporter.start_upload(runtime.task_id)
     return device_info

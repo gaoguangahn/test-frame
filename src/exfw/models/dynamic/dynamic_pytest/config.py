@@ -34,7 +34,7 @@ class DynamicModelConfig:
 
 
 def load_dynamic_model_config(
-    project_config: dict[str, Any], *, processing: DynamicProcessingConfig
+    project_config: dict[str, Any]
 ) -> DynamicModelConfig:
     """从项目配置中解析动态模型专属配置。"""
 
@@ -54,7 +54,7 @@ def load_dynamic_model_config(
         raise TypeError("配置 test_models.dynamic_model.steps 必须是映射对象。")
 
     return DynamicModelConfig(
-        processing=processing,
+        processing=load_processing_config(raw_dynamic_config),
         steps=DynamicModelStepConfig(
             screenshot=_get_bool(raw_steps_config, "screenshot", True),
             picture_dir=_get_str(raw_steps_config, "picture_dir", "pictures"),
@@ -63,7 +63,7 @@ def load_dynamic_model_config(
     )
 
 
-def load_runner_processing_config(config: dict[str, Any]) -> DynamicProcessingConfig:
+def load_processing_config(config: dict[str, Any]) -> DynamicProcessingConfig:
     defaults = DynamicProcessingConfig()
     return DynamicProcessingConfig(
         analysis_enabled=_get_stage_enabled(config, "analysis", defaults.analysis_enabled),

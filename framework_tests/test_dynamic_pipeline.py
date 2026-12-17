@@ -87,21 +87,22 @@ def test_offline_analysis_saved_without_creating_uploader(tmp_path):
     assert reporter.summary()["upload"] == {"disabled": 1}
 
 
-def test_upload_failure_recorded_without_losing_local_result(tmp_path):
-    reporter = DynamicResultProcessor(tmp_path, make_store(tmp_path), upload_enabled=False)
+def test_upload_failure_recorded_without_losing_local_result(tmp_path, monkeypatch):
+    store = make_store(tmp_path)
+    reporter = DynamicResultProcessor(tmp_path, store, upload_enabled=True)
     reporter._analysis.parse = lambda *args: ([{"success": False, "error": "parse failed"}], [{"success": True}])
+    store.update_extension("dynamic_model", {"local_run_id": reporter.local_run_id})
+    (tmp_path / "main_device_info.json").write_text(json.dumps(dict(model="M", serial="SN", detail={})))
 
-    class FailedUpload:
-        def submit(self, payload, on_success, on_failure):
-            assert (tmp_path / "parsed_results.json").is_file()
-            on_failure(None, TimeoutError("offline"))
+    def offline(*args):
+        assert (tmp_path / "parsed_results.json").is_file()
+        raise TimeoutError("offline")
 
-        def close(self):
-            pass
-
-    reporter._upload = FailedUpload()
+    monkeypatch.setattr("exfw.models.dynamic.upload.service.ReportClient.put", offline)
     reporter.submit_case_result({"task_id": "server-id", "round": 1, "case": "test_b", "case_id": "b", "nodeid": "test_b"}, log_path=tmp_path / "logs", trace_path=None)
     reporter.shutdown()
+    store.finish(0)
+    assert reporter.upload_session("server-id")["status"] == "failed"
     status = json.loads((tmp_path / "session_result.json").read_text(encoding="utf-8"))["rounds"][0]["cases"][0]["extensions"]["dynamic_model"]
     assert status["analysis"]["status"] == "partial"
     assert status["upload"]["status"] == "failed"
@@ -137,12 +138,12 @@ def dynamic_case_capture(request, case_artifacts, dynamic_case_result_reporter):
     )
 ''', encoding="utf-8")
     (tmp_path / "test_case.py").write_text("def test_ok(): pass\n", encoding="utf-8")
-    output = tmp_path / "out"
-    process = subprocess.run([sys.executable, "-m", "pytest", str(tmp_path / "test_case.py"), "-q", "-p", "no:cacheprovider", "--project-config", str(tmp_path / "project.yaml"), "--output-dir", str(output)], cwd=tmp_path, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30)
+    output = tmp_path / "outputs"
+    process = subprocess.run([sys.executable, "-m", "pytest", str(tmp_path / "test_case.py"), "-q", "-p", "no:cacheprovider", "--project-config", str(tmp_path / "project.yaml")], cwd=tmp_path, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30)
     assert process.returncode == 0, process.stdout + process.stderr
     session = json.loads((output / "session_result.json").read_text(encoding="utf-8"))
     dynamic = session["extensions"]["dynamic_model"]
-    assert dynamic["task_id"] is None and dynamic["local_run_id"]
+    assert dynamic["task_id"] and dynamic["local_run_id"]
     assert dynamic["processing"]["analysis"] == {"completed": 1}
     assert dynamic["processing"]["upload"] == {"disabled": 1}
     assert (output / "parsed_results.json").is_file()
@@ -167,7 +168,7 @@ class TestPlain(BaseTestCase):
         assert not hasattr(self, "trace_collector")
         assert not pytestconfig.pluginmanager.hasplugin("exfw.pytest_framework.fixtures.capture")
 ''', encoding="utf-8")
-    process = subprocess.run([sys.executable, "-m", "pytest", str(tmp_path / "test_base.py"), "-q", "-p", "no:cacheprovider", "--project-config", str(tmp_path / "project.yaml"), "--output-dir", str(tmp_path / "out")], cwd=tmp_path, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30)
+    process = subprocess.run([sys.executable, "-m", "pytest", str(tmp_path / "test_base.py"), "-q", "-p", "no:cacheprovider", "--project-config", str(tmp_path / "project.yaml")], cwd=tmp_path, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30)
     assert process.returncode == 0, process.stdout + process.stderr
 
 
@@ -191,5 +192,50 @@ class TestDynamic(DynamicCase):
         assert self.tracer._collector is dynamic_capture_service._trace_collector
         assert self.tracer.build_trace_name("AppSwipe1") == "tracer_loop1_AppSwipe1"
 ''', encoding="utf-8")
-    process = subprocess.run([sys.executable, "-m", "pytest", str(tmp_path / "test_case.py"), "-q", "-p", "no:cacheprovider", "--project-config", str(tmp_path / "project.yaml"), "--output-dir", str(tmp_path / "out")], cwd=tmp_path, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30)
+    process = subprocess.run([sys.executable, "-m", "pytest", str(tmp_path / "test_case.py"), "-q", "-p", "no:cacheprovider", "--project-config", str(tmp_path / "project.yaml")], cwd=tmp_path, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30)
     assert process.returncode == 0, process.stdout + process.stderr
+
+def test_v3_device_upload_uses_final_outcome_and_scene(tmp_path, monkeypatch):
+    """解析先完成时，上传仍使用最终的执行状态和动作次数。"""
+    store = make_store(tmp_path)
+    reporter = DynamicResultProcessor(tmp_path, store, upload_enabled=True)
+    store.update_extension("dynamic_model", {"local_run_id": reporter.local_run_id})
+    (tmp_path / "main_device_info.json").write_text(json.dumps(dict(model="M", serial="SN", detail={})))
+    from threading import Event
+    calls = []
+    sent = Event()
+    round_failed = Event()
+
+    def put(client, path, body):
+        if path.endswith("/logs") and not round_failed.is_set():
+            round_failed.set()
+            raise TimeoutError("模拟首次上传失败")
+        calls.append((path, body))
+        if "/cases/" in path:
+            sent.set()
+        return {"id": 10}
+
+    monkeypatch.setattr("exfw.models.dynamic.upload.service.ReportClient.put", put)
+    reporter._analysis.parse = lambda log, trace, brand: ([], [{"trace_name": "a", "success": True}] if trace else [])
+    reporter.start_upload("batch")
+    parsed = reporter.submit_case_result(dict(round=1, case="test_a", case_id="a", nodeid="test_a"),
+                                log_path=None, trace_path="a", trace_scenes={"a": "打开会话"})
+    reporter.submit_case_result(dict(round=1, case="__round_logs__"), log_path=None, trace_path=None)
+    parsed.result(timeout=5)
+    assert round_failed.wait(5)
+    assert not sent.is_set()
+    case = store.data.rounds[0].cases[0]
+    case.outcome = "failed"
+    case.extensions["dynamic_model"]["action_stats"] = {"click": 2}
+    reporter.case_finished(1, "a")
+    assert sent.wait(5)
+    reporter.shutdown()
+    store.finish(1)
+    assert reporter.upload_session("batch")["status"] == "completed"
+    assert [path for path, _ in calls] == [
+        "/tasks/batch", "/tasks/batch/devices/SN", "/devices/10/rounds/1/cases/test_a",
+        "/devices/10/rounds/1/logs", "/devices/10/completion"]
+    body = calls[2][1]
+    assert body["status"] == "failed" and body["action_stats"]["click"] == 2
+    assert body["trace_result"][0]["scene"] == "打开会话" and "traces" not in body
+    assert calls[-1][1]["case_passed"] == 0

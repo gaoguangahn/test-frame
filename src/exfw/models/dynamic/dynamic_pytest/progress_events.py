@@ -3,7 +3,7 @@ import json
 import os
 from pathlib import Path
 import pytest
-from exfw.pytest_framework.core.runtime import EXFW_CURRENT_ROUND_KEY
+from exfw.pytest_framework.core.runtime import EXFW_CURRENT_ROUND_KEY, EXFW_RUN_CONFIG_KEY
 
 
 def _emit(event, **fields):
@@ -15,7 +15,9 @@ def _emit(event, **fields):
 
 @pytest.hookimpl(trylast=True)
 def pytest_collection_finish(session):
-    rounds = session.config.getoption("--rounds", default=None) or 1
+    if session.config.option.collectonly:
+        return
+    rounds = session.config.stash[EXFW_RUN_CONFIG_KEY].rounds or 1
     _emit("collected", total=len(session.items) * rounds, per_round=len(session.items), rounds=rounds)
 
 

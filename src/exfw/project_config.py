@@ -1,5 +1,6 @@
 """项目 YAML 的加载与路径处理，不依赖 pytest 或具体模型。"""
-from pathlib import Path
+import re
+from pathlib import Path, PureWindowsPath
 from typing import Any
 import yaml
 
@@ -31,3 +32,30 @@ def load_project_config(path: Path) -> dict[str, Any]:
     if data.get("testbeds") is not None and not isinstance(data["testbeds"], dict):
         raise TypeError("配置中的 testbeds 必须是映射对象。")
     return data
+
+
+def resolve_task_dir(root: Path, config: dict) -> Path:
+    """任务名只占一级目录，型号、版本和时间不参与路径计算。"""
+    execution = config.get("execution")
+    if not isinstance(execution, dict):
+        raise ValueError("请在 execution 下配置 name 和 output_dir。")
+    name = execution.get("name")
+    if (not isinstance(name, str) or not name.strip() or name != name.strip()
+            or re.search(r'[<>:"/\\|?*\x00-\x1f]', name) or name.endswith(".")
+            or PureWindowsPath(name).is_reserved()):
+        raise ValueError("execution.name 必须是非空且合法的单级任务目录名。")
+    parent = execution.get("output_dir", "outputs")
+    if not isinstance(parent, str) or not parent.strip():
+        raise ValueError("execution.output_dir 必须为非空路径。")
+    return resolve_project_path(root, parent) / name
+
+
+def execution_rounds(config: dict) -> int | None:
+    """省略轮次时执行 pytest 原生流程，显式设为 1 也会执行轮次采集。"""
+    execution = config.get("execution", {})
+    if not isinstance(execution, dict):
+        raise ValueError("execution 必须为映射。")
+    rounds = execution.get("rounds")
+    if rounds is not None and (type(rounds) is not int or rounds < 1):
+        raise ValueError("execution.rounds 必须是正整数。")
+    return rounds

@@ -128,7 +128,7 @@ def test_dynamic_capture_instances_do_not_share_collectors():
 
 
 def test_pytest_round_lifecycle_keeps_session_fixture_until_after_last_round(tmp_path):
-    (tmp_path / "project.yaml").write_text("{}\n", encoding="utf-8")
+    (tmp_path / "project.yaml").write_text("execution: {output_dir: ., name: out, rounds: 2}\n", encoding="utf-8")
     (tmp_path / "conftest.py").write_text('''
 from pathlib import Path
 import pytest
@@ -154,7 +154,7 @@ def per_case(resource):
     record("case:end")
 ''', encoding="utf-8")
     (tmp_path / "test_sample.py").write_text("def test_one(per_case): pass\n", encoding="utf-8")
-    process = subprocess.run([sys.executable, "-m", "pytest", str(tmp_path / "test_sample.py"), "-q", "-p", "no:cacheprovider", "--project-config", str(tmp_path / "project.yaml"), "--output-dir", str(tmp_path / "out"), "--rounds", "2"], cwd=tmp_path, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30)
+    process = subprocess.run([sys.executable, "-m", "pytest", str(tmp_path / "test_sample.py"), "-q", "-p", "no:cacheprovider", "--project-config", str(tmp_path / "project.yaml")], cwd=tmp_path, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30)
     assert process.returncode == 0, process.stdout + process.stderr
     assert (tmp_path / "events.txt").read_text().splitlines() == [
         "before:1", "session:start", "case:start", "case:end", "after:1",

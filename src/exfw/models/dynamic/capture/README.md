@@ -29,7 +29,7 @@ round_end       采集轮次结束快照；按启动的逆序停止持续采集
                 后台解析本地结果，并按配置决定是否上传
 ```
 
-**当前只有显式传入 `--rounds` 才执行轮次级任务。** 不传时用例级采集仍会执行，但不会自动采集整轮持续日志。动态模型用例使用 testbed 中名为 `main` 的设备。
+**当前只有在 YAML 中设置 `execution.rounds` 才执行轮次级任务。** 未配置时用例级采集仍会执行，但不会自动采集整轮持续日志。动态模型用例使用 testbed 中名为 `main` 的设备。
 
 ## 采集配置
 
@@ -78,7 +78,7 @@ with self.tracer.collect(self.device.serial, name="AppSwipe1", description="向�
             └── <用例>_loop1_AppSwipe1.pftrace
 ```
 
-直接运行 pytest 且省略 `--rounds` 时，用例产物仍放在 `round_001`，只执行用例级采集。Trace 元数据和用例日志清单位于 session 对应用例的 `extensions.dynamic_model`。解析开启时会保存本地结果。部分采集器只返回 `None` 并写日志，详细错误可查看 `execution.log`。
+直接运行 pytest 且省略 `execution.rounds` 时，用例产物仍放在 `round_001`，只执行用例级采集。Trace 元数据和用例日志清单位于 session 对应用例的 `extensions.dynamic_model`。解析开启时会保存本地结果。部分采集器只返回 `None` 并写日志，详细错误可查看 `execution.log`。
 
 ## 扩展采集项
 

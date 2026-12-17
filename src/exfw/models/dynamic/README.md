@@ -57,24 +57,33 @@ uv run python -m pytest tests/dynamic --collect-only -q
 # 只跑一个方法，在终端看步骤日志
 uv run python -m pytest tests/dynamic/test_settings.py::TestSettings::test_launch --testbed lab_a --log-cli-level=INFO
 
-# 在一个测试床上把整个目录跑两轮，结果保存到独立目录
-uv run python -m pytest tests/dynamic --testbed lab_a --rounds 2 --output-dir results
+# 在指定测试床上执行目录中的用例
+uv run python -m pytest tests/dynamic --testbed lab_a
 ```
 
 | pytest 参数 | 用途与默认值 |
 | --- | --- |
 | `--project-config PATH` | 指定项目 YAML。省略时从 pytest 项目根目录向上查找 `project.yaml`。 |
 | `--testbed NAME` | 选择一个测试床。配置里只有一个测试床时可省略，配置多个时必填。 |
-| `--rounds N` | 重复执行整组选中的用例。省略时执行一遍并进行用例级采集。显式传 `1` 或更多轮时，也会采集轮次级日志。 |
-| `--output-dir PATH` | 会话输出父目录。默认是配置文件旁的 `outputs`，会话产物保存到 `<父目录>/<测试床名>/`。 |
-| `--dynamic-analysis=true\|false` | 解析性能日志和 Trace，默认 `true`。设为 `false` 时仍采集原始产物。 |
-| `--dynamic-upload=true\|false` | 向结果服务上传，默认 `false`。开启上传要求同时开启解析、可连接结果服务。 |
+| `--task-id ID` | 传入统一任务 ID，省略时自动生成。 |
 | `--log-cli-level=INFO` 或 `DEBUG` | 实时输出步骤或更详细的模块日志。 |
-| `--collect-only -q` | 列出选中的用例。收集检查时请省略 `--rounds`，以免触发轮次调度。 |
+| `--collect-only -q` | 列出选中的用例。收集时不创建结果目录或上传。 |
 
-直接运行 pytest 时，解析和上传使用上表中的命令行开关。用例产物位于会话目录下的 `round_001/` 等轮次目录。失败堆栈和详细日志可在 `execution.log` 查看，执行状态在 `session_result.json`，解析明细在 `parsed_results.json`。同一测试床重复调试会复用原会话目录，保留历史时请指定新的 `--output-dir`。
+直接运行 pytest 时，解析和上传与 runner 共用 YAML 配置。用例产物位于会话目录下的 `round_001/` 等轮次目录。失败堆栈和详细日志可在 `execution.log` 查看，执行状态在 `session_result.json`，解析明细在 `parsed_results.json`。使用命名任务时，请在每次测试前自行设置未使用的任务名。
 
-如果 pytest 提示无法识别 `--dynamic-analysis` 或 `--dynamic-upload`，检查命令的用例路径能否加载上面的 `conftest.py`。
+调试可指定单独的配置文件，例如 `pytest tests/debug --project-config debug.yaml`。配置示例保留项目实际使用的 testbeds。
+
+```yaml
+execution:
+  name: 本地调试
+  output_dir: outputs
+  rounds: 1
+test_models:
+  dynamic_model:
+    analysis: {enabled: false}
+    upload: {enabled: false}
+    steps: {screenshot: false}
+```
 
 ## 批量测试
 
@@ -87,21 +96,25 @@ uv run python -m exfw.models.dynamic.runner --project-config lab.yaml
 
 runner 默认从当前目录向上找 `project.yaml`。它会给 YAML 中每个测试床启动一个 pytest 子进程。各测试床必须使用独立设备，主设备必须在线。归档型号优先取测试床中 `main` 设备的 `model`，省略时通过 ADB 读取。
 
-runner 从 `test_models.dynamic_model` 读取下列配置。路径类配置的相对路径以项目 YAML 所在目录为基准。
+execution 位于 YAML 顶层，其余字段位于 `test_models.dynamic_model` 下。路径类配置的相对路径以项目 YAML 所在目录为基准。
 
 | YAML 字段 | 用途与默认值 |
 | --- | --- |
 | `runner.case_dir` | 已存在的用例目录，默认 `tests/dynamic`。 |
-| `runner.rounds` | 轮数。正式测试可显式设为 `1` 或更多，以启用轮次级采集。省略时执行一遍，只进行用例级采集。 |
-| `runner.output_dir` | 所有批次的输出父目录，默认 `outputs`。 |
-| `runner.name` | 可选的批次名称，如 `通知栏复测`。填写后允许合跑不同型号、不同版本或版本号为空的主设备。省略时要求归档型号一致，且所有主设备上报相同的非空版本号。 |
+| `execution.rounds` | 轮数。正式测试可显式设为 `1` 或更多，以启用轮次级采集。省略时执行一遍，只进行用例级采集。 |
 | `runner.generate_report` | 是否自动生成 Excel，默认 `true`。 |
 | `analysis.enabled` | 是否解析，默认 `true`。 |
-| `upload.enabled` | 是否上传，默认 `false`。设为 `true` 时要求同时开启解析，并能访问结果服务。服务地址配置见 [server_config.py](server_config.py)。 |
+| `upload.enabled` | 是否上传，默认 `false`。设为 `true` 时要求同时开启解析，并能访问结果服务。服务地址和上传时机见 [v3 上传说明](upload/README.md)。 |
 
-旧配置请将 `runner.test_path` 改为 `runner.case_dir` 并填写目录。原 `runner.test_name` 改为可选的 `runner.name`。
+任务路径放在 YAML 顶层，由 pytest 与 runner 共用。runner 要求显式提供任务名。版本号作为目录名时请手动填写并加引号。
 
-批次保存到 `<output_dir>/<归档型号>/<版本号或自定义名称>_<时间戳>/`。多个归档型号合跑时，例如 `outputs/mixed_models/通知栏复测_20261204_143000/`，各测试床仍有独立子目录。批次根目录的 `task_result.json` 按测试床记录归档型号和设备上报的版本，批次级对应字段仅在各设备取值一致时填写。批次性能报告汇总本批次所有测试床的数据。
+```yaml
+execution:
+  output_dir: outputs/BVL-AN00
+  name: "11.0.0.115"
+```
+
+结果目录为 `<output_dir>/<name>/<testbed>/`。output_dir 默认是项目配置文件旁的 outputs。框架不追加型号、版本、时间戳或序号。每次新任务请指定未使用的名称。runner 遇到已有任务目录会停止。单独 pytest 可以向同一任务目录写入不同测试床，遇到已有同名测试床目录会停止。未设置 execution 的普通 pytest 仍使用原来的输出目录。
 
 runner 在终端显示各测试床的执行进度，结束后打印失败用例和批次目录。同名批次会报错。
 
@@ -123,7 +136,7 @@ runner 在终端显示各测试床的执行进度，结束后打印失败用例�
 执行结果 HTML 使用 runner 批次目录及其中的 `task_result.json`。
 
 ```powershell
-$batchDir = "outputs/BVL-AN00/11.0.0.115_20261130_143000"
+$batchDir = "outputs/BVL-AN00/11.0.0.115"
 uv run python -m exfw.models.dynamic.report --task-dir $batchDir --output "$batchDir/round_1.xlsx" --round 1
 uv run python -m exfw.models.dynamic.result.execution_html --task-dir $batchDir
 ```
@@ -132,7 +145,7 @@ uv run python -m exfw.models.dynamic.result.execution_html --task-dir $batchDir
 | --- | --- |
 | `--task-dir PATH` | 必填。传入设备会话目录的父目录，扫描下一级目录中的 `session_result.json`。 |
 | `--output PATH` | 必填。Excel 文件路径。 |
-| `--source local\|server` | 默认 `local`，读取本地解析结果。指定 `server` 时按会话中的 task ID 查询已上传的结果。 |
+| `--source local\|server` | 默认 `local`，读取本地解析结果。`server` 为旧版读取入口，不能读取 v3 报告。v3 请从网页导出。 |
 | `--serial SN` | 只纳入指定主设备，可重复传入。默认包含全部设备。 |
 | `--round N` | 只纳入指定轮次。默认包含全部轮次。 |
 

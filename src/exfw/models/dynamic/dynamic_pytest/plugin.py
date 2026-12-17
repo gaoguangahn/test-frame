@@ -1,20 +1,20 @@
+"""注册动态模型采集、解析和会话结束后的报告上传。"""
 from __future__ import annotations
 
 import logging
 from collections.abc import Mapping
 import pytest
-import requests
 
 from exfw.aw.device.adb.exception import DeviceUnavailableError
 from exfw.models.dynamic.result import DynamicResultProcessor
-from exfw.models.dynamic.upload.service import create_server_task_id as _create_case_result_task_id
-from exfw.pytest_framework.core.runtime import EXFW_RUN_CONFIG_KEY
+from exfw.pytest_framework.core.artifacts import build_case_id
+from exfw.pytest_framework.core.runtime import EXFW_RUN_CONFIG_KEY, EXFW_CURRENT_ROUND_KEY
 from exfw.pytest_framework.result.store import get_session_result_store
 from exfw.pytest_framework.rounds.runner import get_or_create_round_task_runner
 
 from exfw.models.dynamic.capture.service import DynamicModelCaptureService
 from .round.round_capture import DynamicModelRoundCaptureTask
-from .config import DynamicProcessingConfig, load_dynamic_model_config
+from .config import load_dynamic_model_config
 from .runtime import DYNAMIC_MODEL_RUNTIME_KEY, DynamicModelRuntime
 
 
@@ -29,23 +29,13 @@ pytest_plugins = [
 ]
 
 
-def pytest_addoption(parser: pytest.Parser) -> None:
-    group = parser.getgroup("dynamic-model", "动态模型选项")
-    group.addoption(
-        "--dynamic-analysis", choices=("true", "false"), default="true",
-        help="解析性能日志和 Trace，默认 true。",
-    )
-    group.addoption(
-        "--dynamic-upload", choices=("true", "false"), default="false",
-        help="上传动态模型结果，默认 false。需要启用解析。",
-    )
-
-
 def pytest_configure(config: pytest.Config) -> None:
     """初始化动态模型专用 pytest 扩展。"""
 
     logger = logging.getLogger("exfw.dynamic_model.plugin")
 
+    if config.option.collectonly:
+        return
     if EXFW_RUN_CONFIG_KEY not in config.stash:
         raise pytest.UsageError(
             "dynamic_model pytest 插件依赖 pytest_ext.plugin。"
@@ -57,13 +47,8 @@ def pytest_configure(config: pytest.Config) -> None:
     if runtime is None:
         run_config = config.stash[EXFW_RUN_CONFIG_KEY]
         try:
-            processing = DynamicProcessingConfig(
-                analysis_enabled=config.getoption("--dynamic-analysis") == "true",
-                upload_enabled=config.getoption("--dynamic-upload") == "true",
-            )
-            dynamic_model_config = load_dynamic_model_config(
-                run_config.project_config, processing=processing
-            )
+            dynamic_model_config = load_dynamic_model_config(run_config.project_config)
+            processing = dynamic_model_config.processing
         except (TypeError, ValueError) as error:
             raise pytest.UsageError(f"动态模型配置无效：{error}") from error
 
@@ -72,18 +57,7 @@ def pytest_configure(config: pytest.Config) -> None:
         except (OSError, TypeError, ValueError) as error:
             raise pytest.UsageError(f"动态模型采集配置无效：{error}") from error
 
-        task_id = None
-        if processing.upload_enabled:
-            try:
-                task_id = _create_case_result_task_id()
-            except requests.RequestException as error:
-                raise pytest.UsageError(
-                    f"无法连接用例结果服务，任务 ID 创建失败：{error}"
-                ) from error
-            except (TypeError, ValueError, RuntimeError) as error:
-                raise pytest.UsageError(
-                    f"用例结果服务返回的任务 ID 无效：{error}"
-                ) from error
+        task_id = run_config.task_id
 
         try:
             reporter = DynamicResultProcessor(
@@ -91,6 +65,8 @@ def pytest_configure(config: pytest.Config) -> None:
                 get_session_result_store(config),
                 analysis_enabled=processing.analysis_enabled,
                 upload_enabled=processing.upload_enabled,
+                finish_task=config.getoption("--task-id") is None,
+                task_name=run_config.project_config.get("execution", {}).get("name"),
             )
         except (OSError, TypeError, ValueError) as error:
             raise pytest.UsageError(f"动态模型解析配置无效：{error}") from error
@@ -131,32 +107,38 @@ def pytest_configure(config: pytest.Config) -> None:
     logger.info("动态模型 pytest 扩展初始化完成。")
 
 
-@pytest.hookimpl(tryfirst=True)
-def pytest_sessionfinish(session: pytest.Session, exitstatus) -> None:
-    """在通用 session 结果落盘前等待解析与上传，并汇总处理状态。"""
+@pytest.hookimpl(hookwrapper=True, tryfirst=True)
+def pytest_sessionfinish(session: pytest.Session, exitstatus):
+    """排空解析与上传队列，等待会话汇总写入后结束设备。"""
     runtime = session.config.stash.get(DYNAMIC_MODEL_RUNTIME_KEY, None)
-    if runtime is None or runtime.case_result_reporter is None:
-        return
-    reporter = runtime.case_result_reporter
-    try:
+    reporter = runtime.case_result_reporter if runtime else None
+    if reporter is not None:
         reporter.shutdown(wait=True)
-        get_session_result_store(session.config).update_extension(
-            "dynamic_model", {"processing": reporter.summary()}
-        )
-    except Exception:
-        logging.getLogger("exfw.dynamic_model.plugin").exception("关闭解析和上传任务失败")
-        get_session_result_store(session.config).update_extension(
-            "dynamic_model", {"processing_error": "关闭解析和上传任务失败，请查看日志"}
-        )
+    yield
+    if reporter is None:
+        return
+    processing = {}
+    if runtime.config.processing.upload_enabled:
+        processing["report"] = reporter.upload_session(runtime.task_id)
+        logging.getLogger("exfw.dynamic_model.plugin").info("报告上传结果 %s", processing["report"])
+    processing.update(reporter.summary())
+    get_session_result_store(session.config).update_extension("dynamic_model", {"processing": processing})
 
 
-@pytest.hookimpl(hookwrapper=True, trylast=True)
+@pytest.hookimpl(hookwrapper=True, tryfirst=True)
 def pytest_runtest_makereport(item: pytest.Item, call: pytest.CallInfo):
     """动态模型用例失败时，标记对应设备需在下一用例开始前恢复桌面。"""
 
     outcome = yield
     report = outcome.get_result()
 
+    # tryfirst 包装器在通用 case_results 钩子写完 teardown 结果后恢复。
+    if report.when == "teardown":
+        runtime = item.config.stash.get(DYNAMIC_MODEL_RUNTIME_KEY, None)
+        if runtime and runtime.config.processing.upload_enabled and runtime.case_result_reporter:
+            number = item.config.stash.get(EXFW_CURRENT_ROUND_KEY, 1)
+            runtime.case_result_reporter.case_finished(number, build_case_id(report.nodeid))
+        return
     if report.when != "call" or not report.failed:
         return
 

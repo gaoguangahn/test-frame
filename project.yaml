@@ -1,3 +1,8 @@
+execution:
+  rounds: 1
+  output_dir: outputs
+  name: 本地调试  # 每次测试前自行指定未使用的任务名
+
 test_models:
   dynamic_model:
     analysis:
@@ -10,10 +15,7 @@ test_models:
       filename_max_length: 80
     runner:
       case_dir: tests/debug
-      output_dir: outputs
-      # name: 通知栏复测  # 省略时使用主设备的实际版本号
       generate_report: true
-      rounds: 1
 
 testbeds:
   ASPS015928000498:

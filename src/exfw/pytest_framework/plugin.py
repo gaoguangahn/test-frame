@@ -12,7 +12,8 @@ from .core.config_loader import (
     load_testbed_devices,
     resolve_project_path,
 )
-from exfw.project_config import find_project_config
+from uuid import uuid4
+from exfw.project_config import execution_rounds, find_project_config, resolve_task_dir
 from .core.logging_setup import configure_logging
 from .core.runtime import EXFW_RUN_CONFIG_KEY, RunConfig
 from .rounds.runner import get_or_create_round_task_runner
@@ -56,25 +57,7 @@ def pytest_addoption(parser: pytest.Parser) -> None:
         help="测试床名称，例如：lab_a",
     )
 
-    group.addoption(
-        "--output-dir",
-        action="store",
-        default=None,
-        metavar="PATH",
-        help=(
-            "结果输出根目录，默认为 outputs。选定测试床时，在根目录下按测试床名归档。"
-            "相对路径以项目配置文件所在目录为基准。"
-        ),
-    )
-
-    group.addoption(
-        "--rounds",
-        action="store",
-        type=int,
-        default=None,
-        metavar="COUNT",
-        help="按测试套执行的轮数；未指定时不启用 round 调度。",
-    )
+    group.addoption("--task-id", metavar="ID", help="批次唯一标识，省略时自动生成。")
 
 
 @pytest.hookimpl(tryfirst=True)
@@ -83,20 +66,16 @@ def pytest_configure(config: pytest.Config) -> None:
     try:
         config_value = config.getoption("--project-config")
         testbed_value = config.getoption("--testbed")
-        output_value = config.getoption("--output-dir")
-        rounds_value = config.getoption("--rounds")
+        task_id = config.getoption("--task-id")
+        if task_id is not None and (not task_id.strip() or task_id != task_id.strip()
+                                    or any(c in task_id for c in "/?#\\") or task_id in (".", "..")):
+            raise ValueError("--task-id 必须是有效的非空标识。")
 
         if config_value is not None and (not isinstance(config_value, str) or not config_value.strip()):
             raise ValueError("--project-config 必须是非空路径。")
 
         if testbed_value is not None and not isinstance(testbed_value, str):
             raise ValueError("--testbed 必须是有效的测试床名称。")
-
-        if output_value is not None and (not isinstance(output_value, str) or not output_value.strip()):
-            raise ValueError("--output-dir 必须是非空路径。")
-
-        if rounds_value is not None and rounds_value < 1:
-            raise ValueError("--rounds 必须是大于等于 1 的整数。")
 
         # 配置文件本身可使用当前工作目录下的相对路径；
         # 一旦解析完成，项目根目录固定为其父目录。
@@ -113,10 +92,20 @@ def pytest_configure(config: pytest.Config) -> None:
                 testbed_name = next(iter(testbeds))
             elif len(testbeds) > 1:
                 raise ValueError("配置包含多个 testbed，请通过 --testbed NAME 选择调试设备。")
-        output_root = resolve_project_path(project_root, output_value or "outputs")
+        rounds = execution_rounds(project_config)
+        named = "execution" in project_config
+        output_root = (resolve_task_dir(project_root, project_config) if named
+                       else resolve_project_path(project_root, "outputs"))
         output_dir = build_session_output_dir(output_root, testbed_name)
         device_specs = load_testbed_devices(project_config, testbed_name) if testbed_name is not None else ()
-        output_dir.mkdir(parents=True, exist_ok=True)
+        # 收集用例不创建会话，否则正式执行会与本次空目录冲突。
+        if config.option.collectonly:
+            return
+        # 多设备可共享任务目录，但同一测试床不能覆盖之前的会话。
+        try:
+            output_dir.mkdir(parents=True, exist_ok=not named)
+        except FileExistsError as error:
+            raise ValueError(f"结果目录已存在，请修改 execution.name：{output_dir}") from error
 
         run_config = RunConfig(
             config_path=config_path,
@@ -124,6 +113,7 @@ def pytest_configure(config: pytest.Config) -> None:
             device_specs=device_specs,
             output_dir=output_dir,
             project_config=project_config,
+            rounds=rounds, task_id=task_id or uuid4().hex,
         )
 
         config.stash[EXFW_RUN_CONFIG_KEY] = run_config

@@ -1,3 +1,4 @@
+"""本地重解析日志和 Trace，输出到独立目录，已冻结的报告不允许原位修改。"""
 from __future__ import annotations
 
 import argparse
@@ -10,7 +11,6 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-import requests
 
 from exfw.models.dynamic.analyse.log_parser_dispatcher import LogParserDispatcher
 from exfw.models.dynamic.analyse.trace_parser_dispatcher import TraceParserDispatcher
@@ -20,7 +20,6 @@ from exfw.models.dynamic.report.data.data_loader import (
     load_task_result,
     normalize_serial_filter,
 )
-from exfw.models.dynamic.server_config import CASE_RESULT_SERVER
 
 LOGGER = logging.getLogger("exfw.dynamic.reparse_case_results")
 
@@ -37,67 +36,6 @@ class ReparseCaseItem:
     traces_dir: Path
 
 
-class CaseResultReparseClient:
-    def __init__(self, case_results_url: str, timeout: float = 30.0) -> None:
-        self.case_results_url = case_results_url.rstrip("/")
-        self.timeout = timeout
-        self.session = requests.Session()
-
-    def close(self) -> None:
-        self.session.close()
-
-    def list_case_results(
-        self,
-        *,
-        task_id: str,
-        serial: str | None,
-        round_value: int | None,
-        case_name: str,
-        limit: int = 1000,
-    ) -> list[dict[str, Any]]:
-        params: dict[str, Any] = {
-            "task_id": task_id,
-            "case": case_name,
-            "limit": limit,
-        }
-        if serial:
-            params["serial"] = serial
-        if round_value is not None:
-            params["round"] = round_value
-
-        response = self.session.get(
-            self.case_results_url,
-            params=params,
-            timeout=self.timeout,
-        )
-        response.raise_for_status()
-        payload = response.json()
-        return _extract_response_list(payload)
-
-    def get_case_result(self, result_id: int) -> dict[str, Any]:
-        response = self.session.get(
-            f"{self.case_results_url}/{result_id}",
-            timeout=self.timeout,
-        )
-        response.raise_for_status()
-        payload = response.json()
-        return _extract_response_object(payload)
-
-    def update_case_result(
-        self,
-        result_id: int,
-        update_payload: dict[str, Any],
-    ) -> dict[str, Any]:
-        response = self.session.put(
-            f"{self.case_results_url}/{result_id}",
-            json=update_payload,
-            timeout=self.timeout,
-        )
-        response.raise_for_status()
-        payload = response.json()
-        return _extract_response_object(payload)
-
-
 class HistoricalCaseReparser:
     def __init__(
         self,
@@ -105,16 +43,10 @@ class HistoricalCaseReparser:
         mode: str,
         brand: str,
         parse_workers: int,
-        client: CaseResultReparseClient | None,
-        upload: bool,
-        check_server: bool,
         backup_dir: Path | None,
     ) -> None:
         self.mode = mode
         self.brand = brand
-        self.client = client
-        self.upload = upload
-        self.check_server = check_server or upload
         self.backup_dir = backup_dir
 
         self.parse_executor = ThreadPoolExecutor(
@@ -136,8 +68,6 @@ class HistoricalCaseReparser:
             "artifact_dir": str(item.artifact_dir),
             "logs_dir": str(item.logs_dir),
             "traces_dir": str(item.traces_dir),
-            "updated": False,
-            "server_status": "not_checked",
             "errors": [],
         }
 
@@ -172,67 +102,7 @@ class HistoricalCaseReparser:
 
         self._write_case_backup(item, "after_payload", update_payload)
 
-        if not self.check_server:
-            item_summary["status"] = "parsed_only"
-            return item_summary
-
-        if self.client is None:
-            item_summary["status"] = "failed_no_client"
-            item_summary["errors"].append("server check/upload requires client")
-            return item_summary
-
-        if not item.task_id:
-            item_summary["status"] = "failed_no_task_id"
-            item_summary["errors"].append("server check/upload requires a task ID")
-            return item_summary
-
-        try:
-            records = self.client.list_case_results(
-                task_id=item.task_id,
-                serial=item.serial,
-                round_value=item.round,
-                case_name=item.case_name,
-            )
-        except Exception as error:
-            item_summary["status"] = "failed_server_query"
-            item_summary["server_status"] = "query_failed"
-            item_summary["errors"].append(str(error))
-            return item_summary
-
-        item_summary["server_match_count"] = len(records)
-
-        if len(records) != 1:
-            item_summary["status"] = "skipped_server_match_not_unique"
-            item_summary["server_status"] = (
-                "not_found" if not records else "multiple_found"
-            )
-            return item_summary
-
-        result_id = records[0].get("id")
-        if not isinstance(result_id, int):
-            item_summary["status"] = "skipped_invalid_result_id"
-            item_summary["server_status"] = "invalid_result_id"
-            return item_summary
-
-        item_summary["result_id"] = result_id
-        item_summary["server_status"] = "matched"
-
-        if not self.upload:
-            item_summary["status"] = "dry_run_matched"
-            return item_summary
-
-        try:
-            before = self.client.get_case_result(result_id)
-            self._write_case_backup(item, f"before_{result_id}", before)
-            updated = self.client.update_case_result(result_id, update_payload)
-            self._write_case_backup(item, f"updated_{result_id}", updated)
-        except Exception as error:
-            item_summary["status"] = "failed_update"
-            item_summary["errors"].append(str(error))
-            return item_summary
-
-        item_summary["status"] = "updated"
-        item_summary["updated"] = True
+        item_summary["status"] = "parsed_only"
         return item_summary
 
     def _write_case_backup(
@@ -311,8 +181,8 @@ def iter_reparse_cases(
 def build_arg_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description=(
-            "Re-parse historical dynamic test artifacts with current parsers and "
-            "optionally update case_result records on the server."
+            "Re-parse historical dynamic test artifacts with current parsers "
+            "and save results locally."
         )
     )
     parser.add_argument("--runner-output-dir", required=True)
@@ -322,14 +192,6 @@ def build_arg_parser() -> argparse.ArgumentParser:
     parser.add_argument("--case", action="append", default=None, dest="case_filter")
     parser.add_argument("--brand", default="Honor")
     parser.add_argument("--parse-workers", type=int, default=8)
-    parser.add_argument("--case-results-url", default=CASE_RESULT_SERVER.upload_url)
-    parser.add_argument("--timeout", type=float, default=30.0)
-    parser.add_argument("--upload", action="store_true")
-    parser.add_argument(
-        "--check-server",
-        action="store_true",
-        help="Query server to check whether each local case maps to one remote record.",
-    )
     parser.add_argument("--backup-dir", default=None)
     parser.add_argument("--no-backup", action="store_true")
     parser.add_argument("--summary-file", default=None)
@@ -369,29 +231,16 @@ def main(argv: list[str] | None = None) -> int:
         case_filter=case_filter,
     )
 
-    client: CaseResultReparseClient | None = None
-    if args.upload or args.check_server:
-        client = CaseResultReparseClient(
-            case_results_url=args.case_results_url,
-            timeout=args.timeout,
-        )
-
     reparser = HistoricalCaseReparser(
         mode=args.mode,
         brand=args.brand,
         parse_workers=args.parse_workers,
-        client=client,
-        upload=args.upload,
-        check_server=args.check_server,
         backup_dir=backup_dir,
     )
 
     summary: dict[str, Any] = {
         "runner_output_dir": str(runner_output_dir),
         "mode": args.mode,
-        "upload": args.upload,
-        "check_server": args.check_server or args.upload,
-        "case_results_url": args.case_results_url,
         "backup_dir": str(backup_dir) if backup_dir else None,
         "total": len(items),
         "items": [],
@@ -410,15 +259,12 @@ def main(argv: list[str] | None = None) -> int:
             item_summary = reparser.reparse_case(item)
             summary["items"].append(item_summary)
             LOGGER.info(
-                "Done case=%s status=%s updated=%s",
+                "Done case=%s status=%s",
                 item.case_name,
                 item_summary.get("status"),
-                item_summary.get("updated"),
             )
     finally:
         reparser.close()
-        if client is not None:
-            client.close()
 
     _fill_summary_counts(summary)
 
@@ -438,35 +284,15 @@ def main(argv: list[str] | None = None) -> int:
 
 def _fill_summary_counts(summary: dict[str, Any]) -> None:
     items = summary.get("items") or []
-    summary["updated"] = sum(1 for item in items if item.get("updated") is True)
     summary["failed"] = sum(
         1 for item in items if str(item.get("status", "")).startswith("failed")
     )
     summary["skipped"] = sum(
         1 for item in items if str(item.get("status", "")).startswith("skipped")
     )
-    summary["dry_run_matched"] = sum(
-        1 for item in items if item.get("status") == "dry_run_matched"
-    )
     summary["parsed_only"] = sum(
         1 for item in items if item.get("status") == "parsed_only"
     )
-
-
-def _extract_response_list(payload: Any) -> list[dict[str, Any]]:
-    if isinstance(payload, list):
-        return [item for item in payload if isinstance(item, dict)]
-    if isinstance(payload, dict) and isinstance(payload.get("data"), list):
-        return [item for item in payload["data"] if isinstance(item, dict)]
-    raise TypeError(f"Unexpected list response payload: {type(payload).__name__}")
-
-
-def _extract_response_object(payload: Any) -> dict[str, Any]:
-    if isinstance(payload, dict) and isinstance(payload.get("data"), dict):
-        return payload["data"]
-    if isinstance(payload, dict):
-        return payload
-    raise TypeError(f"Unexpected object response payload: {type(payload).__name__}")
 
 
 def _safe_filename(value: str) -> str:

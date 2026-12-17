@@ -1,7 +1,8 @@
+"""管理并行设备子进程，共享同一报告任务并在最后冻结。"""
 from __future__ import annotations
 
 import argparse
-from contextlib import redirect_stderr, redirect_stdout
+from contextlib import closing, redirect_stderr, redirect_stdout
 from io import StringIO
 import json
 import logging
@@ -15,6 +16,7 @@ from typing import Any
 
 from .config import DynamicRunnerConfig, DynamicRunnerTask, load_dynamic_runner_plan
 from .terminal import Terminal
+from ..upload.service import ReportClient, new_task
 from .result import TaskResultStore
 from exfw.models.dynamic.result.execution_html import generate_execution_html
 from exfw.project_config import find_project_config
@@ -42,8 +44,11 @@ def main(argv: list[str] | None = None) -> int:
         return 2
 
     try:
-        # 秒级名称发生冲突时明确失败，绝不覆盖已有测试结果。
+        # 任务名由测试人员指定，目录已存在时不覆盖也不自动改名。
         runner_config.output_dir.mkdir(parents=True, exist_ok=False)
+    except FileExistsError:
+        print(f"[dynamic-runner] 任务目录已存在，请修改 execution.name：{runner_config.output_dir}", file=sys.stderr)
+        return 2
     except OSError as error:
         print(f"[dynamic-runner] 无法创建本次输出目录：{error}", file=sys.stderr)
         return 2
@@ -63,12 +68,17 @@ def main(argv: list[str] | None = None) -> int:
     store = None
     try:
         store = TaskResultStore(runner_config, tasks, started_at)
+        if runner_config.processing.upload_enabled:
+            store.data["report_task"] = new_task(runner_config.model, runner_config.report_name, started_at, runner_config.task_id)
+            store.save()
         runner_logger.info("开始执行 config=%s tasks=%s", runner_config.config_path, len(tasks))
         results = run_tasks(runner_config=runner_config, tasks=tasks, terminal=terminal, store=store)
         results.sort(key=lambda result: next(i for i, task in enumerate(tasks) if task.main_serial == result["main_serial"]))
         terminal.summary(results, runner_config.output_dir)
         failed = any(result["exit_code"] != 0 for result in results)
         store.finish("failed" if failed else "completed")
+        if store.data.get("report_task"):
+            _finish_report(store, runner_logger)
         _write_execution_report(runner_config.output_dir, runner_logger)
         _write_performance_report(runner_config, runner_logger)
         print(f"[dynamic-runner] 执行完成：结果文件：{store.path}", flush=True)
@@ -88,6 +98,24 @@ def main(argv: list[str] | None = None) -> int:
     finally:
         runner_logger.removeHandler(handler)
         handler.close()
+
+
+def _finish_report(store, logger):
+    """只有全部设备完成提交才冻结。网络故障时保留本地结果供补传。"""
+    try:
+        states = [(t.get("processing") or {}).get("report", {}).get("status") for t in store.data["tasks"]]
+        if any(state not in ("completed", "partial") for state in states):
+            raise RuntimeError("存在上传失败或未结束的设备，未冻结任务，请查看各设备 session_result.json")
+        status = "partial" if "partial" in states else "completed"
+        with closing(ReportClient()) as client:
+            rid = client.finish(store.data["report_task"]["id"], status, store.data["stopped_at"])
+        store.data["report"] = dict(status=status, report_id=rid)
+        print(f"[dynamic-runner] 报告上传完成 report_id={rid} status={status}", flush=True)
+    except Exception as error:
+        logger.exception("上传报告失败")
+        store.data["report"] = dict(status="failed", error=str(error))
+        print(f"[dynamic-runner] 报告上传失败 {error}", file=sys.stderr, flush=True)
+    store.save()
 
 
 def _write_execution_report(output_dir, logger):
@@ -148,7 +176,6 @@ def run_tasks(*, runner_config: DynamicRunnerConfig, tasks: list[DynamicRunnerTa
     results = []
     try:
         for task in tasks:
-            task.output_dir.mkdir(parents=True, exist_ok=True)
             command = build_pytest_command(runner_config=runner_config, task=task)
             logger.info("启动 testbed=%s serial=%s command=%s", task.testbed_name, task.main_serial, command)
             progress_handle = tempfile.NamedTemporaryFile(prefix="exfw-progress-", suffix=".jsonl", delete=False)
@@ -282,19 +309,9 @@ def build_pytest_command(
         str(runner_config.config_path),
         "--testbed",
         task.testbed_name,
-        "--output-dir",
-        str(runner_config.output_dir),
     ]
 
-    if runner_config.rounds is not None:
-        command.extend(["--rounds", str(runner_config.rounds)])
-
-    # pytest 默认解析开启、上传关闭。传入有变化的开关即可。
-    if not runner_config.processing.analysis_enabled:
-        command.append("--dynamic-analysis=false")
-    if runner_config.processing.upload_enabled:
-        command.append("--dynamic-upload=true")
-
+    command.extend(["--task-id", runner_config.task_id])
     return command
 
 

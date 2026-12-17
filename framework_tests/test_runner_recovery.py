@@ -11,13 +11,12 @@ from exfw.models.dynamic.runner.config import load_dynamic_runner_plan, DynamicR
 from exfw.models.dynamic.report.data.report_dataset import build_report_dataset
 
 
-def test_output_directory_has_name_and_timestamp(tmp_path, monkeypatch):
+def test_output_directory_uses_exact_name(tmp_path, monkeypatch):
     config = tmp_path / 'project.yaml'
-    config.write_text('''test_models:
+    config.write_text('''execution: {output_dir: outputs, name: debug}
+test_models:
   dynamic_model:
     runner:
-      output_dir: outputs
-      name: debug
       case_dir: tests
 testbeds:
   lab:
@@ -27,38 +26,27 @@ testbeds:
     (tmp_path / "tests").mkdir()
     plan, tasks = load_dynamic_runner_plan(config)
     assert plan.case_dir == tmp_path / "tests"
-    assert plan.output_dir.parent == tmp_path / 'outputs' / 'BVL-AN00'
-    assert plan.output_dir.name.startswith('debug_')
-    assert len(plan.output_dir.name) == len('debug_20261104_123456')
+    assert plan.output_dir == tmp_path / 'outputs' / 'debug'
     assert tasks[0].output_dir == plan.output_dir / 'lab'
     assert tasks[0].main_serial == 'SN'
 
 
-@pytest.mark.parametrize("second", [("BVL", "V2"), ("OTHER", "V1")])
-def test_runner_rejects_mixed_builds_before_creating_batch(tmp_path, monkeypatch, capsys, second):
-    from exfw.models.dynamic.runner.main import main
-    project = tmp_path / "project.yaml"
-    project.write_text("""test_models: {dynamic_model: {runner: {case_dir: .}}}
-testbeds:
-  first: {devices: [{name: main, serial: A, driver: adb}]}
-  second: {devices: [{name: main, serial: B, driver: adb}]}
-""", encoding="utf-8")
-    builds = {"A": ("BVL", "V1"), "B": second}
-    monkeypatch.setattr("exfw.models.dynamic.runner.batch.read_main_build", lambda spec: builds[spec.serial])
-    assert main(["--project-config", str(project)]) == 2
-    error = capsys.readouterr().err
-    assert "first (A)" in error and "second (B)" in error
-    assert not (tmp_path / "outputs").exists()
+def test_runner_requires_explicit_task_name(tmp_path):
+    config = tmp_path / "project.yaml"
+    config.write_text("test_models: {dynamic_model: {runner: {case_dir: .}}}", encoding="utf8")
+    with pytest.raises(ValueError, match="execution"):
+        load_dynamic_runner_plan(config)
 
 
-@pytest.mark.parametrize("second_model, second_version, parent", [
-    ("BVL", "V2", "BVL"), ("OTHER", "V2", "mixed_models"), ("BVL", "", "BVL"),
+@pytest.mark.parametrize("second_model, second_version", [
+    ("BVL", "V2"), ("OTHER", "V2"), ("BVL", ""),
 ])
-def test_named_batch_keeps_device_builds(tmp_path, monkeypatch, second_model, second_version, parent):
+def test_named_batch_keeps_device_builds(tmp_path, monkeypatch, second_model, second_version):
     from exfw.models.dynamic.runner.result import TaskResultStore
 
     project = tmp_path / "project.yaml"
-    project.write_text("""test_models: {dynamic_model: {runner: {name: shared, case_dir: .}}}
+    project.write_text("""execution: {name: shared}
+test_models: {dynamic_model: {runner: {case_dir: .}}}
 testbeds:
   first: {devices: [{name: main, serial: A, driver: adb, model: BVL}]}
   second: {devices: [{name: main, serial: B, driver: adb}]}
@@ -68,8 +56,7 @@ testbeds:
     monkeypatch.setattr("exfw.models.dynamic.runner.batch.adbutils.adb.device",
                         lambda serial: SimpleNamespace(shell=lambda cmd, timeout: props[serial][cmd]))
     plan, tasks = load_dynamic_runner_plan(project)
-    assert plan.output_dir.parent == tmp_path / "outputs" / parent
-    assert plan.output_dir.name.startswith("shared_")
+    assert plan.output_dir == tmp_path / "outputs" / "shared"
     plan.output_dir.mkdir(parents=True)
     manifest = TaskResultStore(plan, tasks, 0).path
     data = json.loads(manifest.read_text(encoding="utf-8"))
@@ -86,7 +73,8 @@ def test_crashed_child_keeps_completed_data_and_partial_report(tmp_path, monkeyp
     device = SimpleNamespace(shell=lambda cmd, timeout: props[cmd])
     monkeypatch.setattr("exfw.models.dynamic.runner.batch.adbutils.adb.device", lambda serial: device)
     runner_options = "case_dir: ., generate_report: false" if manual else "case_dir: ."
-    (tmp_path / 'project.yaml').write_text(f'''test_models:
+    (tmp_path / 'project.yaml').write_text(f'''execution: {{name: recovery}}
+test_models:
   dynamic_model:
     runner: {{{runner_options}}}
 testbeds:
@@ -126,7 +114,7 @@ def test_a_completed(): pass
 def test_b_crash(): os._exit(7)
 ''', encoding='utf-8')
     assert main(["--project-config", str(tmp_path / "project.yaml")]) == 1
-    root, = (tmp_path / "outputs" / "BVL-AN00").glob("11.0.0.115(C00)_*")
+    root = tmp_path / "outputs" / "recovery"
     batch = json.loads((root / "task_result.json").read_text(encoding="utf-8"))
     assert batch["system_version"] == "11.0.0.115(C00)"
     assert batch["case_dir"] == str(tmp_path)

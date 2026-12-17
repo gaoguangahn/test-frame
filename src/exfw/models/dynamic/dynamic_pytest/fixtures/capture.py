@@ -113,6 +113,7 @@ def dynamic_case_capture(
             if dynamic_case_result_reporter is not None:
                 dynamic_case_result_reporter.submit_case_result(
                     task_context=task_context,
+                    trace_scenes={t["name"]: t.get("description") or "" for t in traces if t.get("name")},
                     log_path=logs_dir,
                     trace_path=traces_dir,
                     brand=getattr(main_device, "brand", "Honor"),

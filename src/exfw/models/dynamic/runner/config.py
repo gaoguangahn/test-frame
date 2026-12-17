@@ -1,16 +1,17 @@
+"""读取动态模型批次配置和各设备的执行计划。"""
 from __future__ import annotations
 
-from dataclasses import dataclass
-from pathlib import Path, PureWindowsPath
-import re
+from dataclasses import dataclass, field
+from uuid import uuid4
+from pathlib import Path
 from typing import Any
 
-from exfw.project_config import load_project_config, resolve_project_path
+from exfw.project_config import execution_rounds, load_project_config, resolve_project_path, resolve_task_dir
 from exfw.pytest_framework.core.artifacts import build_session_output_dir
 from exfw.pytest_framework.core.config_loader import load_testbed_devices
-from ..dynamic_pytest.config import DynamicProcessingConfig, load_runner_processing_config
+from ..dynamic_pytest.config import DynamicProcessingConfig, load_processing_config
 from exfw.pytest_framework.core.runtime import DeviceSpec
-from .batch import batch_directory, read_batch_builds
+from .batch import read_batch_builds
 
 
 @dataclass(frozen=True)
@@ -24,6 +25,8 @@ class DynamicRunnerConfig:
     rounds: int | None = None
     processing: DynamicProcessingConfig = DynamicProcessingConfig()
     generate_report: bool = True
+    report_name: str | None = None
+    task_id: str = field(default_factory=lambda: uuid4().hex)
     model: str | None = None
     system_version: str | None = None
 
@@ -72,37 +75,26 @@ def load_dynamic_runner_plan(
     if not case_dir.is_dir():
         raise ValueError(f"runner.case_dir 必须指向已存在的用例目录：{case_dir}")
 
-    raw_output_dir = runner_config.get("output_dir", "outputs")
-    if not isinstance(raw_output_dir, str) or not raw_output_dir.strip():
-        raise ValueError("test_models.dynamic_model.runner.output_dir 必须是非空路径。")
-
-    if "test_name" in runner_config:
-        raise ValueError("runner.test_name 已更名为可选的 runner.name，删除该项可使用设备版本号。")
-    name = runner_config.get("name")
-    if name is not None and (
-        not isinstance(name, str) or not name.strip() or name != name.strip()
-        or re.search(r'[<>:"/\\|?*\x00-\x1f]', name) or name.endswith(".")
-        or PureWindowsPath(name).is_reserved()
-    ):
-        raise ValueError("test_models.dynamic_model.runner.name 必须是有效的目录名称。")
+    if {"output_dir", "name", "test_name"} & runner_config.keys():
+        raise ValueError("请将输出路径和任务名移至 execution.output_dir 与 execution.name。")
+    output_dir = resolve_task_dir(project_root, project_config)
 
     generate_report = runner_config.get("generate_report", True)
     if not isinstance(generate_report, bool):
         raise TypeError("test_models.dynamic_model.runner.generate_report 必须是布尔值。")
 
-    rounds = runner_config.get("rounds")
-    if rounds is not None:
-        if not isinstance(rounds, int) or rounds < 1:
-            raise ValueError("test_models.dynamic_model.runner.rounds 必须为空或大于等于 1 的整数。")
-
-    processing = load_runner_processing_config(dynamic_model_config)
+    if "rounds" in runner_config:
+        raise ValueError("请将 runner.rounds 移至 execution.rounds。")
+    rounds = execution_rounds(project_config)
+    processing = load_processing_config(dynamic_model_config)
     main_devices = _load_main_devices(project_config)
-    builds = read_batch_builds(main_devices, name)
+    builds = read_batch_builds(main_devices)
     models = {model for model, _ in builds.values()}
     versions = {version for _, version in builds.values()}
     model = models.pop() if len(models) == 1 else None
+    if processing.upload_enabled and not model:
+        raise ValueError("报告上传要求同一批次使用相同型号，请按型号分批执行或关闭上传。")
     version = versions.pop() if len(versions) == 1 else None
-    output_dir = batch_directory(resolve_project_path(project_root, raw_output_dir), model or "mixed_models", version or "", name)
     config = DynamicRunnerConfig(
         config_path=resolved_config_path,
         project_root=project_root,
@@ -111,6 +103,7 @@ def load_dynamic_runner_plan(
         rounds=rounds,
         processing=processing,
         generate_report=generate_report,
+        report_name=output_dir.name,
         model=model,
         system_version=version or None,
     )

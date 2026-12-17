@@ -6,9 +6,11 @@ from exfw.pytest_framework.result.store import get_session_result_store
 
 @pytest.hookimpl(tryfirst=True)
 def pytest_sessionstart(session: pytest.Session) -> None:
-    get_session_result_store(session.config).initialize()
+    if not session.config.option.collectonly:
+        get_session_result_store(session.config).initialize()
 
 
 @pytest.hookimpl(trylast=True)
 def pytest_sessionfinish(session: pytest.Session, exitstatus) -> None:
-    get_session_result_store(session.config).finish(int(exitstatus))
+    if not session.config.option.collectonly:
+        get_session_result_store(session.config).finish(int(exitstatus))
