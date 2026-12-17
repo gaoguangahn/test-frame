@@ -5,7 +5,7 @@ import logging
 from collections.abc import Mapping
 import pytest
 
-from exfw.aw.device.adb.exception import DeviceUnavailableError
+from exfw.aw.device.errors import DeviceUnavailableError
 from exfw.models.dynamic.result import DynamicResultProcessor
 from exfw.pytest_framework.core.artifacts import build_case_id
 from exfw.pytest_framework.core.runtime import EXFW_RUN_CONFIG_KEY, EXFW_CURRENT_ROUND_KEY

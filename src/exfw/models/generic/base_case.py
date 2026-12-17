@@ -5,8 +5,10 @@ from __future__ import annotations
 from collections.abc import Callable, Iterator, Mapping
 
 import pytest
+from typing import TYPE_CHECKING
 
-from exfw.aw.ai import DeviceAgent
+if TYPE_CHECKING:
+    from exfw.aw.ai import DeviceAgent
 from exfw.aw.device import AdbDriver
 from exfw.pytest_framework import BaseTestCase, Step
 

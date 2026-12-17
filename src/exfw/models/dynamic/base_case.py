@@ -7,13 +7,13 @@ from typing import Any
 import cv2
 import pytest
 
-from exfw.aw.ai import DeviceAgent
 from exfw.aw.device import AdbDriver
 from exfw.aw.keyboard import Keyboard
 from exfw.pytest_framework import BaseTestCase, Step
 from exfw.pytest_framework.result.store import get_session_result_store
 
-from .action_stats import ActionStatsRecorder, instrument_device_actions
+from .action_stats import ActionStatsRecorder
+from .device import DynamicDevice
 from .dynamic_pytest.config import DynamicModelConfig
 from .services.page_verify import PopupWaiter
 from .services.popup_handler import DynamicPopupHandler
@@ -29,19 +29,13 @@ class DynamicCase(BaseTestCase):
     action_stats: ActionStatsRecorder
 
     # 固定使用主设备
-    device: AdbDriver
-    _device_agent_factory: Callable[[AdbDriver], DeviceAgent]
+    device: DynamicDevice
 
     # 设备交互辅助能力
     keyboard_factory: Callable[[Any], Keyboard]
     popup_handler: DynamicPopupHandler
     page_waiter: PopupWaiter
     tracer: DynamicTraceCollector
-
-    @property
-    def ai(self) -> DeviceAgent:
-        """沿用已接入动作统计的主设备。"""
-        return self._device_agent_factory(self.device)
 
     @pytest.fixture(autouse=True)
     def _inject_dynamic_model_context(
@@ -52,7 +46,6 @@ class DynamicCase(BaseTestCase):
         dynamic_model_config: DynamicModelConfig,
         dynamic_capture_service,
         keyboard_factory: Callable[[Any], Keyboard],
-        device_agent_factory: Callable[[AdbDriver], DeviceAgent],
         dynamic_pre_case_recovery: None,
     ) -> Generator[None, None, None]:
         """注入动态模型测试专属上下文与能力。"""
@@ -70,38 +63,35 @@ class DynamicCase(BaseTestCase):
         self.action_stats = ActionStatsRecorder(on_change=sync_action_stats)
         dynamic_upload_context["action_stats"] = self.action_stats.snapshot()
 
-        with instrument_device_actions(raw_device, self.action_stats):
-            self.device = raw_device
-            self.dynamic_upload_context = dynamic_upload_context
-            self.dynamic_model_config = dynamic_model_config
-            self.tracer = dynamic_capture_service.create_tracer(
-                case_name=request.node.name,
-                round_no=self.current_round,
+        self.device = DynamicDevice(raw_device, self.action_stats)
+        self.dynamic_upload_context = dynamic_upload_context
+        self.dynamic_model_config = dynamic_model_config
+        self.tracer = dynamic_capture_service.create_tracer(
+            case_name=request.node.name,
+            round_no=self.current_round,
+        )
+        self._step_index = 0
+
+        self.keyboard_factory = keyboard_factory
+
+        # device 就绪后，创建当前用例专属的弹窗处理器。
+        self.popup_handler = DynamicPopupHandler(device=self.device)
+        self.page_waiter = PopupWaiter(
+            device=self.device, popup_handler=self.popup_handler
+        )
+
+        try:
+            yield
+        finally:
+            if getattr(request.node, "_dynamic_call_failed", False):
+                self.capture_failure_screenshot()
+
+            action_stats = self.action_stats.snapshot()
+            dynamic_upload_context["action_stats"] = action_stats
+            get_session_result_store(request.config).update_case_extension(
+                self.current_round, self.case_artifacts.case_id, request.node.nodeid,
+                "dynamic_model", {"action_stats": action_stats},
             )
-            self._step_index = 0
-
-            self.keyboard_factory = keyboard_factory
-
-            # device 就绪后，创建当前用例专属的弹窗处理器。
-            self.popup_handler = DynamicPopupHandler(device=self.device)
-            self.page_waiter = PopupWaiter(
-                device=self.device, popup_handler=self.popup_handler
-            )
-
-            self._device_agent_factory = device_agent_factory
-            try:
-                yield
-            finally:
-                del self._device_agent_factory
-                if getattr(request.node, "_dynamic_call_failed", False):
-                    self.capture_failure_screenshot()
-
-                action_stats = self.action_stats.snapshot()
-                dynamic_upload_context["action_stats"] = action_stats
-                get_session_result_store(request.config).update_case_extension(
-                    self.current_round, self.case_artifacts.case_id, request.node.nodeid,
-                    "dynamic_model", {"action_stats": action_stats},
-                )
 
     def step(
         self, description: str, *, screenshot: bool | None = None, **extra: Any

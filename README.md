@@ -6,6 +6,7 @@ EXFW 基于 pytest。测试人员在项目配置中定义测试床，在 Python 
 | --- | --- |
 | 写一条手机操作用例，调试或重复执行 | 本页「运行第一条设备用例」 |
 | 测启动、滑动等性能，采集 Trace，生成 Excel | [动态模型使用指南](src/exfw/models/dynamic/README.md) |
+| 测显示亮度、环境光和温控，观察显示日志 | [显示模型使用指南](src/exfw/models/display/README.md) |
 
 ## 准备环境
 
@@ -31,6 +32,11 @@ powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | ie
 编辑工程根目录的 [project.yaml](project.yaml)。测试床是一起参与一次 pytest 会话的一组设备。下面将一台手机设为 `lab_a` 的主设备，请把 `YOUR_SERIAL` 换成 `adb devices` 中的实际序列号。
 
 ```yaml
+execution:
+  name: home-debug  # 每次运行指定未使用的任务名
+  output_dir: outputs
+  # rounds: 2      # 需要将整套用例重复两轮时启用
+
 testbeds:
   lab_a:
     devices:
@@ -67,8 +73,8 @@ class TestHome(GenericCase):
 # 调试一个测试方法，实时看步骤日志
 uv run python -m pytest tests/generic/test_home.py::TestHome::test_return_home --testbed lab_a --log-cli-level=INFO
 
-# 运行整个目录，将整套用例重复两轮
-uv run python -m pytest tests/generic --testbed lab_a --rounds 2
+# 运行整个目录；重复次数由 project.yaml 的 execution.rounds 控制
+uv run python -m pytest tests/generic --testbed lab_a
 ```
 
 ## pytest 常用参数
@@ -77,12 +83,13 @@ uv run python -m pytest tests/generic --testbed lab_a --rounds 2
 | --- | --- |
 | `--project-config PATH` | 指定 YAML 文件。省略时从 pytest 项目根目录向上查找 `project.yaml`。 |
 | `--testbed NAME` | 一次 pytest 选择一个测试床。使用 `GenericCase` 时显式指定，名称对应 YAML 中的键。 |
-| `--output-dir PATH` | 输出父目录，默认 `outputs`。相对路径以项目配置文件所在目录为基准。 |
-| `--rounds N` | 将本次选中的整套用例执行 N 轮，N ≥ 1。省略时执行一遍；显式传 `1` 也会启用轮次生命周期。 |
+| `--task-id ID` | 指定批次任务 ID，省略时自动生成。 |
 | `--log-cli-level=INFO` 或 `DEBUG` | pytest 实时日志级别。INFO 看步骤，DEBUG 看模块细节。 |
-| `--collect-only -q` | 仅列出选中的用例，便于核对目录、类名或测试方法名。收集检查时请省略 `--rounds`。 |
+| `--collect-only -q` | 仅列出选中的用例，便于核对目录、类名或测试方法名，不创建任务输出目录。 |
 
-调试时终端保留 pytest 进度和失败摘要。以 `lab_a` 为例，打开 `outputs/lab_a/execution.log` 可查步骤和失败堆栈，`session_result.json` 会随执行更新。各用例产物位于 `round_001/<用例目录>/` 等轮次目录。重复调试同一测试床会复用会话目录，需要保留两次结果时请指定不同的 `--output-dir`。
+输出位置、任务名和重复次数在 YAML 的 `execution.output_dir`、`execution.name`、`execution.rounds` 中配置。轮数省略时执行一遍，显式设为 `1` 也会启用轮次生命周期。
+
+调试时终端保留 pytest 进度和失败摘要。以上述配置和 `lab_a` 为例，打开 `outputs/home-debug/lab_a/execution.log` 可查步骤和失败堆栈，`session_result.json` 会随执行更新。各用例产物位于 `round_001/<用例目录>/` 等轮次目录。每次运行使用新的任务名，框架会拒绝覆盖已有任务目录。
 
 ## 工程资料
 

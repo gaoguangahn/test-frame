@@ -3,10 +3,7 @@ from __future__ import annotations
 from collections import Counter
 from collections.abc import Callable
 from functools import wraps
-from types import MethodType
 from typing import Any
-
-from exfw.aw.device import AdbDriver
 
 _TRACKED_ACTION_METHODS = {
     "start_app",
@@ -50,66 +47,20 @@ class ActionStatsRecorder:
             self._on_change(self.snapshot())
 
 
-class DeviceActionInstrumentation:
-    """临时包装 AdbDriver 动作方法，用例结束后恢复。"""
+def record_action(action: Callable[..., Any]) -> Callable[..., Any]:
+    """只装饰动态设备的方法，成功后按原有场景口径记录，不修改底层驱动。"""
+    if action.__name__ not in _TRACKED_ACTION_METHODS:
+        raise ValueError(f"未定义统计场景: {action.__name__}")
 
-    def __init__(self, device: AdbDriver, recorder: ActionStatsRecorder) -> None:
-        self._device = device
-        self._recorder = recorder
-        self._original_attrs: dict[str, tuple[bool, Any]] = {}
+    @wraps(action)
+    def wrapper(device, *args: Any, **kwargs: Any) -> Any:
+        result = action(device, *args, **kwargs)
+        count = _get_action_count(action.__name__, args, kwargs)
+        if count:
+            device.action_stats.record(action.__name__, count=count)
+        return result
 
-    def __enter__(self) -> AdbDriver:
-        instance_attrs = vars(self._device)
-
-        for method_name in _TRACKED_ACTION_METHODS:
-            if not hasattr(self._device, method_name):
-                continue
-
-            original = getattr(self._device, method_name)
-            if not callable(original):
-                continue
-
-            self._original_attrs[method_name] = (
-                method_name in instance_attrs,
-                instance_attrs.get(method_name),
-            )
-
-            wrapped = self._build_wrapper(
-                method_name=method_name,
-                original=original,
-            )
-            setattr(self._device, method_name, MethodType(wrapped, self._device))
-
-        return self._device
-
-    def __exit__(self, exc_type, exc, traceback) -> None:
-        for method_name, (had_attr, original_value) in self._original_attrs.items():
-            if had_attr:
-                setattr(self._device, method_name, original_value)
-            else:
-                delattr(self._device, method_name)
-
-        self._original_attrs.clear()
-
-    def _build_wrapper(self, *, method_name: str, original: Callable[..., Any]):
-        @wraps(original)
-        def wrapper(_device_self, *args: Any, **kwargs: Any) -> Any:
-            result = original(*args, **kwargs)
-            count = _get_action_count(method_name, args, kwargs)
-            if count:
-                self._recorder.record(method_name, count=count)
-            return result
-
-        return wrapper
-
-
-def instrument_device_actions(
-    device: AdbDriver,
-    recorder: ActionStatsRecorder,
-) -> DeviceActionInstrumentation:
-    """创建设备动作统计包装上下文。"""
-
-    return DeviceActionInstrumentation(device=device, recorder=recorder)
+    return wrapper
 
 
 def _get_action_count(method_name: str, args: tuple[Any, ...], kwargs: dict[str, Any]) -> int:

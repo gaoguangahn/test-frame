@@ -4,14 +4,14 @@ import logging
 import time
 from typing import Any
 
-from exfw.aw.device import AdbDriver
+from ..device import DynamicDevice
 from exfw.aw.popup import PopupDetector
 
 
 class DynamicPopupHandler:
     """动态模型场景的弹窗检测与自动处理器。"""
 
-    def __init__(self, device: AdbDriver) -> None:
+    def __init__(self, device: DynamicDevice) -> None:
         self.device = device
         self.popup_detector = PopupDetector()
         self.logger = logging.getLogger(__name__)

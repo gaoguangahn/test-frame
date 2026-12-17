@@ -9,7 +9,7 @@ from typing import Any
 import cv2
 
 from exfw.aw.cv.template_match import TemplateMatchCapability
-from exfw.aw.device import AdbDriver
+from ..device import DynamicDevice
 
 from .popup_handler import DynamicPopupHandler
 
@@ -21,7 +21,7 @@ class PopupWaiter:
 
     def __init__(
         self,
-        device: AdbDriver,
+        device: DynamicDevice,
         popup_handler: DynamicPopupHandler,
         *,
         logger: logging.Logger | None = None,

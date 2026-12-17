@@ -6,8 +6,9 @@ from dataclasses import dataclass
 
 import pytest
 
-from exfw.aw.device import AdbDriver, DeviceManager, DeviceType
-from exfw.aw.device.adb.exception import DeviceUnavailableError
+from exfw.aw.device import AdbDriver, DeviceType
+from exfw.aw.device.errors import DeviceUnavailableError
+from exfw.pytest_framework.core.device_session import DeviceSession
 from exfw.pytest_framework.core.runtime import DeviceSpec
 
 
@@ -59,19 +60,19 @@ def device_specs(run_config) -> tuple[DeviceSpec, ...]:
 
 
 @pytest.fixture(scope="session")
-def device_manager() -> Iterator[DeviceManager]:
-    """创建本次 Pytest 会话共用的设备管理器。"""
-    manager = DeviceManager()
+def device_session() -> Iterator[DeviceSession]:
+    """本次 Pytest 会话拥有设备集合，并在结束时逐台释放。"""
+    session = DeviceSession()
 
     try:
-        yield manager
+        yield session
     finally:
-        manager.close(hard_cleanup=False)
+        session.close()
 
 
 @pytest.fixture(scope="session")
 def devices(
-    device_manager: DeviceManager,
+    device_session: DeviceSession,
     device_specs: tuple[DeviceSpec, ...],
 ) -> TestbedDevices:
     """逐台连接测试床设备，独立保存每台设备的连接结果。"""
@@ -81,7 +82,7 @@ def devices(
 
     for spec, device_type in planned:
         try:
-            entries[spec.name] = device_manager.connect(
+            entries[spec.name] = device_session.connect(
                 name=spec.name,
                 serial=spec.serial,
                 device_type=device_type,

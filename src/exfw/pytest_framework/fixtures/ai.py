@@ -6,11 +6,12 @@ import logging
 from collections.abc import Callable
 from hashlib import sha256
 from uuid import uuid4
+from typing import TYPE_CHECKING
 
 import pytest
 
-from exfw.aw.ai import DeviceAgent
-from exfw.aw.ai.act.store import CaseActStore
+if TYPE_CHECKING:
+    from exfw.aw.ai import DeviceAgent
 from exfw.aw.device import AdbDriver
 from exfw.pytest_framework.core.artifacts import CaseArtifacts
 from exfw.pytest_framework.core.path import safe_path_name
@@ -30,7 +31,9 @@ def device_agent_factory(
     device_specs: tuple[DeviceSpec, ...],
     _ai_session_id: str,
 ) -> Callable[[AdbDriver], DeviceAgent]:
-    """模型传入已连接的驱动，同一轮用例对同一设备复用 Agent。"""
+    """仅在调用方请求 AI 工厂时加载旧 AI 实现。"""
+    from exfw.aw.ai import DeviceAgent
+    from exfw.aw.ai.act.store import CaseActStore
     nodeid = request.node.nodeid
     session_serial = device_specs[0].serial if len(device_specs) == 1 else None
     agents: dict[str, DeviceAgent] = {}

@@ -74,7 +74,7 @@ exfw.pytest_framework/
 | 文件 | 提供能力 |
 |---|---|
 | `run_config.py` | `run_config`、`testbed_name`、`output_dir`。 |
-| `devices.py` | `device_specs`、`device_manager`、`devices`。 |
+| `devices.py` | `device_specs`、`device_session`、`devices`。 |
 | `rounds.py` | `current_round`。 |
 | `logging.py` | `test_logger`。 |
 | `artifacts.py` | `case_artifacts`。 |
@@ -246,12 +246,12 @@ def test_specs(device_specs):
 
 ---
 
-### `device_manager`
+### `device_session`
 
-session 级设备管理器。
+session 级设备连接集合，复用相同 SN 的驱动，并在会话结束时逐台释放。设备层本身只提供单设备连接和能力。
 
 ```python
-def test_manager(device_manager):
+def test_session(device_session):
     ...
 ```
 
@@ -547,7 +547,7 @@ Round 2:
 -> 必要时 class/module fixture teardown
 -> RoundTask.after_round()
 -> session fixture teardown
--> device_manager.close()
+-> device_session.close()
 ```
 
 ### 技术说明

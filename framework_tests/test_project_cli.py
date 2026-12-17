@@ -187,7 +187,7 @@ def test_offline_role_only_fails_when_used(tmp_path):
 ''')
     (tmp_path / 'conftest.py').write_text('''
 from types import SimpleNamespace
-from exfw.aw.device import DeviceManager
+from exfw.pytest_framework.core.device_session import DeviceSession
 pytest_plugins = ["exfw.pytest_framework.plugin"]
 
 def connect(self, *, name, serial, **kwargs):
@@ -195,7 +195,7 @@ def connect(self, *, name, serial, **kwargs):
         raise ConnectionError("offline")
     return SimpleNamespace(serial=serial)
 
-DeviceManager.connect = connect
+DeviceSession.connect = connect
 ''', encoding='utf-8')
     (tmp_path / 'test_case.py').write_text('''
 from exfw.models.generic import GenericCase

@@ -1,6 +1,4 @@
-from .adb.driver import AdbDriver
-from .adb.model.direction import Direction
-from .device_manager import DeviceContext, DeviceManager
-from .device_type import DeviceType
+from .android.driver import AdbDriver
+from .types import DeviceType, Direction, Orientation, Point, TouchSegment
 
-__all__ = ["AdbDriver", "DeviceContext", "DeviceManager", "DeviceType", "Direction"]
+__all__ = ["AdbDriver", "DeviceType", "Direction", "Orientation", "Point", "TouchSegment"]
