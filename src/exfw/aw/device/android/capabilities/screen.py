@@ -1,3 +1,4 @@
+"""设备截图和录屏生命周期，清理异常不得覆盖主异常。"""
 import math
 import os
 import signal
@@ -124,8 +125,7 @@ class ScreenCapability(AndroidCapability):
         try:
             image = self.device.screenshot(format="opencv")
             if image is None:
-                self.logger.error("device.screenshot failed")
-                raise
+                raise OperationError("设备返回空截图")
 
             if not isinstance(image, np.ndarray):
                 image = np.asarray(image)
@@ -147,7 +147,7 @@ class ScreenCapability(AndroidCapability):
 
             return image
         except Exception as e:
-            self.logger.error(f"screenshot failed: {e}")
+            e.add_note("读取或缩放设备截图失败")
             raise
 
     def start_snap(
@@ -219,7 +219,6 @@ class ScreenCapability(AndroidCapability):
                     self.logger.exception("清理启动失败的录屏进程")
             elif output is not None:
                 output.finish()
-            self.logger.exception("start_snap: failed")
             raise
 
     def stop_snap(self, record_proc: subprocess.Popen, timeout: float = 5) -> None:

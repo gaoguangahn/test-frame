@@ -89,7 +89,7 @@ class TraceCollector:
         with self._state_lock:
             self._environment_ready_devices.add(serial)
 
-        self.logger.info("[%s] Trace 环境设置成功", serial)
+        self.logger.debug("[%s] Trace 环境设置成功", serial)
 
     def start_trace(
         self, serial: str, name: str | None = None, *, description: str = ""
@@ -148,7 +148,7 @@ class TraceCollector:
                 with self._state_lock:
                     self._active_traces[serial] = trace_record
 
-                self.logger.info(
+                self.logger.debug(
                     "[%s] Trace 启动成功：path=%s, pid=%s",
                     serial,
                     trace_path,
@@ -212,7 +212,7 @@ class TraceCollector:
                         completed_trace
                     )
 
-                self.logger.info(
+                self.logger.debug(
                     "[%s] Trace 停止成功：path=%s, pid=%s",
                     serial,
                     active_trace.trace_path,
@@ -259,7 +259,7 @@ class TraceCollector:
         for serial in serials:
             self.stop_trace(serial)
 
-        self.logger.info("所有设备的 Trace 停止操作已执行。")
+        self.logger.debug("所有设备的 Trace 停止操作已执行。")
 
     def pull_trace_directory(self, serial: str, local_dir: str | Path) -> Path | None:
         """
@@ -293,7 +293,7 @@ class TraceCollector:
                 # local_dir / <PHONE_TRACE_DIR 最后一层目录名>
                 adb_dev.sync.pull(f"{PHONE_TRACE_DIR}/.", str(local_dir), exist_ok=True)
 
-                self.logger.info(
+                self.logger.debug(
                     "[%s] Trace 文件拉取成功：remote=%s, local=%s",
                     serial,
                     PHONE_TRACE_DIR,
@@ -337,7 +337,7 @@ class TraceCollector:
 
                 output = adb_dev.shell(command)
 
-                self.logger.info(
+                self.logger.debug(
                     "[%s] Trace 目录清理完成：dir=%s, output=%s",
                     serial,
                     PHONE_TRACE_DIR,
@@ -365,7 +365,7 @@ class TraceCollector:
                 adb_dev = adbutils.adb.device(serial)
                 adb_dev.shell(command)
 
-                self.logger.info("[%s] Trace 文件删除成功：path=%s", serial, trace_path)
+                self.logger.debug("[%s] Trace 文件删除成功：path=%s", serial, trace_path)
                 return True
 
             except Exception:

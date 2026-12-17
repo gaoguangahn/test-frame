@@ -1,3 +1,4 @@
+"""页面验证和重试，按一次等待汇总结果，保留布尔返回约定。"""
 from __future__ import annotations
 
 import logging
@@ -77,7 +78,6 @@ class CommonWaiter:
 
         if not os.path.exists(template_path):
             msg = f"模板不存在：{template_path}"
-            self.logger.warning(msg)
             raise ValueError(msg)
 
         return self._wait(
@@ -130,17 +130,15 @@ class CommonWaiter:
                 try:
                     on_failed()
                 except Exception as error:
-                    self.logger.warning(
-                        "页面验证回调异常：%s，error=%s", verify_name, error
-                    )
+                    error.add_note(f"页面验证回调异常：{verify_name}")
                     raise
 
             # 4. 等待时长。
             time.sleep(interval)
 
-        self.logger.error(
-            "页面验证失败：%s，timeout=%.2fs，attempt=%s", verify_name, timeout, attempt
-        )
+        # 等待返回 False 可能触发业务兜底，不等于最终用例失败。
+        self.logger.warning("页面验证超时：%s，耗时=%.2fs，尝试=%s次",
+                            verify_name, time.monotonic() - start_time, attempt)
         return False
 
     def _match_template(self, template_path: str, *, score_threshold: float) -> bool:
@@ -150,14 +148,12 @@ class CommonWaiter:
 
         if template is None:
             msg = f"【模板验证】模板加载失败：{template_path}"
-            self.logger.warning(msg)
             raise ValueError(msg)
 
         height, width = template.shape[:2]
 
         if width < 4 or height < 4:
             msg = f"【模板验证】模板尺寸过小：{template_path}, width={width}, height={height}"
-            self.logger.warning(msg)
             raise ValueError(msg)
 
         resized_template = cv2.resize(template, (width // 2, height // 2))
@@ -176,7 +172,7 @@ class CommonWaiter:
             )
         except Exception as error:
             msg = f"页面验证模板匹配异常：template={template_path}, error={error}"
-            self.logger.warning(msg)
+            error.add_note(msg)
             raise
 
         return result

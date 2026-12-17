@@ -63,7 +63,7 @@ class AdbBackend:
                                     timeout=timeout, check=True)
             return (result.stdout or result.stderr).rstrip()
         except Exception as error:
-            raise ShellCommandError(f"ADB command `{cmd}` failed: {error}") from error
+            raise ShellCommandError(f"ADB 执行失败，设备={self.serial}，命令={cmd.split()[0]}，超时设置={timeout}s，{type(error).__name__}") from error
 
     def shell(self, cmd: str, timeout: int = 10) -> str:
         cmd = cmd.strip()
@@ -77,7 +77,7 @@ class AdbBackend:
         try:
             return device.shell(cmd, timeout=timeout).rstrip()
         except Exception as error:
-            raise ShellCommandError(f"Shell command `{cmd}` failed: {error}") from error
+            raise ShellCommandError(f"Shell 执行失败，设备={self.serial}，命令={cmd.split()[0]}，超时设置={timeout}s，{type(error).__name__}") from error
 
     def push(self, local_path: str, remote_path: str) -> None:
         self.device.sync.push(local_path, remote_path)
@@ -90,7 +90,7 @@ class AdbBackend:
         try:
             result = device.shell2(cmd, timeout=timeout)
         except Exception as error:
-            raise ShellCommandError(f"Shell command `{cmd}` failed: {error}") from error
+            raise ShellCommandError(f"Shell 执行失败，设备={self.serial}，命令={cmd.split()[0]}，超时设置={timeout}s，{type(error).__name__}") from error
         if result.returncode != 0:
             raise ShellCommandError(
                 f"Shell command `{cmd}` exited with {result.returncode}: {result.output.rstrip()}"

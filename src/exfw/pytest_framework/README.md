@@ -704,4 +704,12 @@ exfw.pytest_framework 负责通用上下文和机制
 
 ## 日志输出
 
-`execution.log` 是每个会话的运行日志，记录 DEBUG 及以上的标准日志，时间精确到秒。轮次切换和用例开始各有独立的提示，失败记录包含完整 nodeid、阶段和堆栈。模块可以使用 `logging.getLogger(__name__)`，用例可以使用 `test_logger` 和 `self.step()`。需要查看实时日志时，直接运行 pytest 并添加 `--log-cli-level=INFO` 或 `--log-cli-level=DEBUG`。动态模型 runner 的终端显示各设备进度和失败清单，子进程异常退出的诊断写入批次目录的 `runner.log`。每次运行会覆盖同目录的运行日志，需保留历史时请使用独立输出目录。
+`execution.log` 是每个会话的运行日志，记录 DEBUG 及以上的标准日志，时间精确到秒。轮次切换和用例开始各有独立的提示，失败记录包含完整 nodeid、阶段和堆栈。模块可以使用 `logging.getLogger(__name__)`，用例可以使用 `test_logger` 和 `self.step()`。调试时默认实时显示 INFO。动态模型 runner 的终端显示各设备进度和失败清单，子进程异常退出的诊断写入批次目录的 `runner.log`。每次运行会覆盖同目录的运行日志，需保留历史时请使用独立输出目录。
+
+## 失败定位
+
+直接执行 pytest 时默认实时显示 INFO 和短堆栈。可用 `--log-cli-level=DEBUG` 看动作、采集与解析细节，使用 `--tb=long` 或 `--tb=no` 控制终端堆栈。每台设备的 execution.log 同时保留 DEBUG、阶段失败摘要、短堆栈、失败阶段捕获的 stdout/stderr 和最终计数。
+
+session_result.json 中每个用例的 failure 保存 phase、type、message、file、line 和 code。成功或跳过时为 null。call 优先取测试文件里的调用行，setup 和 teardown 取异常位置。多个阶段同时失败时以首个失败为主，longrepr 按阶段保留详细异常链。steps 是过程记录，不用最后一个步骤推断失败位置。
+
+异常继续向上传递时用 add_note 补充当前操作，或用 raise ... from ... 保留原因。不要逐层打印堆栈。轮询仅记录等待结果，后台任务等无法上抛的异常在边界记录。日志、源码和截图可能含业务数据，对外发送前需脱敏。

@@ -1,3 +1,4 @@
+"""动态设备与动作统计注入，在清理前采集失败现场，诊断失败不影响主异常。"""
 from __future__ import annotations
 
 import re
@@ -80,18 +81,43 @@ class DynamicCase(BaseTestCase):
             device=self.device, popup_handler=self.popup_handler
         )
 
+        # 在 call 的报告钩子触发，早于任何 teardown，避免弹窗和页面被后处理改变。
+        scene = {}
+        request.node._dynamic_capture_failure = lambda: scene.update(self._failure_scene())
         try:
             yield
         finally:
-            if getattr(request.node, "_dynamic_call_failed", False):
-                self.capture_failure_screenshot()
-
+            del request.node._dynamic_capture_failure
             action_stats = self.action_stats.snapshot()
             dynamic_upload_context["action_stats"] = action_stats
+            extension = {"action_stats": action_stats}
+            if scene:
+                extension["failure_scene"] = scene
             get_session_result_store(request.config).update_case_extension(
                 self.current_round, self.case_artifacts.case_id, request.node.nodeid,
-                "dynamic_model", {"action_stats": action_stats},
+                "dynamic_model", extension,
             )
+
+    def _failure_scene(self) -> dict[str, str]:
+        scene = {}
+        try:
+            screenshot = self.capture_failure_screenshot()
+            if screenshot:
+                scene["screenshot"] = str((self.case_artifacts.case_dir / screenshot)
+                                          .relative_to(self.case_artifacts.root_dir))
+        except Exception as error:
+            self.test_logger.warning("失败截图不可用：%s", error)
+        try:
+            package, activity = self.device.top_activity()
+            if package:
+                scene["package"] = package
+            if activity:
+                scene["activity"] = activity
+        except Exception as error:
+            self.test_logger.warning("无法读取失败时的前台页面：%s", error)
+        if scene:
+            self.test_logger.info("失败现场 %s", scene)
+        return scene
 
     def step(
         self, description: str, *, screenshot: bool | None = None, **extra: Any

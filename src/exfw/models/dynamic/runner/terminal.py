@@ -6,6 +6,8 @@ from pathlib import Path
 import shutil
 import sys
 
+from exfw.pytest_framework.core.failure import summary as failure_summary
+
 
 @dataclass
 class DeviceProgress:
@@ -19,7 +21,7 @@ class DeviceProgress:
     round_no: int = 0
     done: bool = False
     exit_code: int | None = None
-    failures: list[tuple[int, str]] = field(default_factory=list)
+    failures: dict[tuple[int, str], str] = field(default_factory=dict)
 
     def update(self, event):
         kind = event.get("event")
@@ -36,7 +38,7 @@ class DeviceProgress:
                 self.passed += 1
             elif result == "FAILED":
                 self.failed += 1
-                self.failures.append((event["round"], event["nodeid"]))
+                self.failures[event["round"], event["nodeid"]] = failure_summary(event.get("failure"))
             elif result == "SKIPPED":
                 self.skipped += 1
             self.current = ("用例已结束，等待收尾" if self.total is not None and
@@ -70,12 +72,16 @@ class Terminal:
         state = self.states[serial]
         state.update(event)
         kind = event.get("event")
+        reason = ""
         if kind == "finish" and event.get("outcome") == "FAILED":
-            self._latest_failure = (serial, event["round"], event["nodeid"])
+            reason = state.failures[event["round"], event["nodeid"]]
+            self._latest_failure = (serial, event["round"], event["nodeid"], reason)
         if self.refresh:
             self.render()
         elif kind in ("start", "finish"):
             result = "RUNNING" if kind == "start" else event.get("outcome", "UNKNOWN")
+            if reason:
+                result += f" | {reason}"
             print(f"[{serial}] round {event['round']} | {event['nodeid']} | {result}", file=self.stream, flush=True)
         elif kind == "collected":
             print(f"[{serial}] 计划执行 {state.total} 次用例", file=self.stream, flush=True)
@@ -108,8 +114,10 @@ class Terminal:
                 progress = f"[{'#' * filled}{'-' * (width - filled)}] {ratio:5.0%} {state.completed}/{state.total}"
             lines.append(f"{state.serial} {progress} 通过:{state.passed} 失败:{state.failed} 跳过:{state.skipped} | 轮次:{state.round_no} {state.current}")
         if self._latest_failure:
-            serial, round_no, nodeid = self._latest_failure
+            serial, round_no, nodeid, reason = self._latest_failure
             lines.append(f"最近失败: {serial} 第 {round_no} 轮 {nodeid}")
+            if reason:
+                lines.append("原因: " + reason)
         else:
             lines.append("最近失败: 无")
         # 防止自动换行导致光标回移行数不正确（中文字符可能占两列）。
@@ -135,7 +143,7 @@ class Terminal:
             serial = result["main_serial"]
             state = self.states[serial]
             # 进度事件已经确认的失败，即使没写入 session 也应列出。
-            failed_cases = dict.fromkeys(state.failures)
+            failed_cases = dict(state.failures)
             task_dir = Path(output_dir) / result["output_dir"]
             execution_log = task_dir / "execution.log"
             try:
@@ -145,7 +153,8 @@ class Terminal:
                     for case in round_data.get("cases", []):
                         if case.get("outcome") == "failed":
                             nodeid = case.get("nodeid") or case.get("case_name") or "?"
-                            failed_cases[(round_data.get("round"), nodeid)] = None
+                            key = (round_data.get("round"), nodeid)
+                            failed_cases[key] = failure_summary(case.get("failure")) or failed_cases.get(key, "")
                 failed_count = max(summary.get("failed", 0), len(failed_cases))
                 print(f"设备 {serial}  通过 {summary.get('passed', 0)}  失败 {failed_count}  跳过 {summary.get('skipped', 0)}", file=self.stream)
                 processing = data.get("extensions", {}).get("dynamic_model", {}).get("processing", {})
@@ -161,8 +170,10 @@ class Terminal:
                 print(f"设备 {serial}  无法读取 session 结果", file=self.stream)
             if failed_cases:
                 print("  失败用例", file=self.stream)
-                for round_no, nodeid in failed_cases:
+                for (round_no, nodeid), reason in failed_cases.items():
                     print(f"  第 {round_no} 轮  {nodeid}", file=self.stream)
+                    if reason:
+                        print(f"    {reason}", file=self.stream)
             if result["exit_code"]:
                 label = "pytest 退出状态" if result.get("status") == "failed" and failed_cases else "pytest 任务退出状态"
                 details = (

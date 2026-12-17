@@ -1,3 +1,4 @@
+"""页面验证和重试，按一次等待汇总结果，保留布尔返回约定。"""
 from __future__ import annotations
 
 import logging
@@ -127,7 +128,6 @@ class PopupWaiter:
 
         if not os.path.isfile(template_path):
             msg = f"模板不存在或不是文件：{template_path}"
-            self.logger.warning(msg)
             raise ValueError(msg)
 
         return self._wait(
@@ -187,19 +187,14 @@ class PopupWaiter:
                 try:
                     self.popup_handler.handle(watcher=watcher, cv=cv)
                 except Exception as error:
-                    self.logger.warning(
-                        "弹窗处理异常：name=%s，error=%s", verify_name, error
-                    )
+                    error.add_note(f"弹窗处理异常：{verify_name}")
                     raise
 
             time.sleep(interval)
 
-        self.logger.error(
-            "页面验证超时失败：name=%s，timeout=%.2fs，attempt=%s",
-            verify_name,
-            timeout,
-            attempt,
-        )
+        # 等待返回 False 可能触发业务兜底，不等于最终用例失败。
+        self.logger.warning("页面验证超时：%s，耗时=%.2fs，尝试=%s次",
+                            verify_name, time.monotonic() - start_time, attempt)
         return False
 
     def _match_template(
@@ -217,7 +212,6 @@ class PopupWaiter:
 
         if template is None:
             msg = f"【模板验证】模板加载失败：{template_path}"
-            self.logger.warning(msg)
             raise ValueError(msg)
 
         height, width = template.shape[:2]
@@ -227,7 +221,6 @@ class PopupWaiter:
                 f"【模板验证】模板尺寸过小：{template_path}, "
                 f"width={width}, height={height}"
             )
-            self.logger.warning(msg)
             raise ValueError(msg)
 
         resized_template = cv2.resize(
@@ -251,7 +244,7 @@ class PopupWaiter:
             )
         except Exception as error:
             msg = f"【模板验证】模板匹配异常：template={template_path}, error={error}"
-            self.logger.warning(msg)
+            error.add_note(msg)
             raise
 
     def _check_activity(self, expected_activity: str) -> bool:

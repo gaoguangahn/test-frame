@@ -61,7 +61,7 @@ class DynamicModelCaptureService:
                 )
                 self._record(self._round_states[state_key].results, collector_name, "start", path is not None, path)
 
-            self._logger.info(
+            self._logger.debug(
                 "启动动态模型 round 日志采集：round=%03d, serial=%s, logs_dir=%s",
                 round_no,
                 serial,
@@ -119,7 +119,7 @@ class DynamicModelCaptureService:
                     results=state.results,
                 )
 
-        self._logger.info(
+        self._logger.debug(
             "结束动态模型 round 日志采集：round=%03d, serial=%s, artifacts=%s",
             round_no,
             serial,

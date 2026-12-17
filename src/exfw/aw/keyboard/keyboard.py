@@ -1,3 +1,4 @@
+"""键盘识别、坐标缓存与按键输入，日志不记录输入字符或模型响应原文。"""
 import json
 import logging
 from logging import Logger
@@ -60,7 +61,7 @@ class Keyboard:
                 with open(json_path, "r", encoding="utf-8") as f:
                     data = json.load(f)
                     self.update_cache(data)
-                self.logger.info(f"成功从本地缓存加载设备 {model} 的键盘坐标")
+                self.logger.debug(f"成功从本地缓存加载设备 {model} 的键盘坐标")
                 return True
             except Exception as e:
                 self.logger.warning(f"读取缓存文件 {json_path} 失败: {e}")
@@ -99,8 +100,8 @@ class Keyboard:
                 self.logger.error(f"设备 {model} 识别结果不完整，未保存 JSON")
                 return False
 
-        except Exception as e:
-            self.logger.error(f"解析设备 {model} 资源时发生异常: {e}")
+        except Exception:
+            self.logger.exception("设备 %s 键盘资源解析失败", model)
             self.clear_cache()
             return False
 
@@ -137,7 +138,7 @@ class Keyboard:
         返回当前图片解析出来的 key_map
         """
 
-        self.logger.info("开始识别键盘布局...")
+        self.logger.debug("开始识别键盘布局...")
 
         resized = resize_image_by_scale(image, scale=0.5)
 
@@ -157,13 +158,12 @@ class Keyboard:
         resp = self.client.chat(messages=messages, max_tokens=4096, stream=False)
 
         if resp.error:
-            self.logger.error("模型识别失败: %s", resp.error)
-            raise RuntimeError(resp.error)
+            raise RuntimeError(f"键盘布局识别失败：{resp.error}")
 
         try:
             new_map = parse_layout(resp.text)
-        except Exception:
-            self.logger.exception("解析模型返回失败，原文: %r", resp.text)
+        except Exception as exc:
+            exc.add_note("键盘布局识别结果解析失败")
             raise
 
         self.logger.info("解析完成，本次识别到按键种类数: %d", len(new_map))
@@ -205,7 +205,7 @@ class Keyboard:
         """
         center = self.get_key_center(ch)
         if center is None:
-            self.logger.warning(f"找不到按键: {ch}, 使用 driver.set_text(ch) 代替")
+            self.logger.debug("未匹配按键坐标，使用设备输入")
             self.driver.set_text(ch)
             return
 

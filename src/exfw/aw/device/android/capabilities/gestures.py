@@ -1,3 +1,4 @@
+"""Android 手势执行与参数校验，连续滑动失败时保留具体次数和坐标。"""
 import math
 import time
 from collections.abc import Sequence
@@ -128,7 +129,7 @@ class GesturesCapability(AndroidCapability):
         if not self.device().gesture(
             start1, start2, end1, end2, steps=max(1, round(duration / 0.005))
         ):
-            raise OperationError("multi-touch gesture failed")
+            raise OperationError(f"双指手势失败，轨迹={points}，时长={duration}s")
 
     def _pinch(
         self,
@@ -255,7 +256,12 @@ class GesturesCapability(AndroidCapability):
         if not all(isinstance(v, (int, float)) for v in (*start, *end)):
             raise InvalidArgumentError(f"invalid slide coordinates: {start} -> {end}")
 
+        self.logger.debug("滑动 %s -> %s，次数=%s，步数=%s", start, end, times, steps)
         for i in range(times):
-            self._slide_once(start=start, end=end, steps=steps)
+            try:
+                self._slide_once(start=start, end=end, steps=steps)
+            except Exception as exc:
+                exc.add_note(f"滑动失败，第 {i+1}/{times} 次，{start} -> {end}")
+                raise
             if i < times - 1:
                 time.sleep(interval)

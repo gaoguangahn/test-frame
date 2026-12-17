@@ -80,9 +80,14 @@ def test_pytest_events_and_native_failure_report(tmp_path):
     events = [json.loads(line) for line in events_file.read_text(encoding="utf-8").splitlines()]
     assert next(e for e in events if e["event"] == "collected")["total"] == 4
     assert [e["outcome"] for e in events if e["event"] == "finish"] == ["PASSED", "FAILED", "PASSED", "FAILED"]
-    assert "test_example.py" in proc.stdout and "AssertionError" in proc.stdout
+    # pytest 短堆栈在断言重写后展示失败表达式，异常类型由事件独立验证。
+    assert "test_example.py:2" in proc.stdout and "assert False" in proc.stdout
     session = json.loads((output / "session_result.json").read_text(encoding="utf-8"))
     assert session["summary"]["failed"] == 2
+    failures = [e["failure"] for e in events if e.get("outcome") == "FAILED"]
+    assert failures[0]["type"] == "AssertionError" and failures[0]["line"] == 2
+    assert failures[0]["file"].endswith("test_example.py")
+    assert failures == [r["cases"][1]["failure"] for r in session["rounds"]]
 
 
 def test_runner_two_subprocesses_and_final_failures(tmp_path):
@@ -111,14 +116,15 @@ testbeds:
         logs = list((out / testbed).glob("*.log"))
         assert [log.name for log in logs] == ["execution.log"]
         contents = logs[0].read_text(encoding="utf-8")
-        assert contents.count("用例失败，阶段=call") == 2
-        assert contents.count("开始用例 test_case.py::test_bad") == 2
+        assert contents.count("[FAIL] test_case.py::test_bad | [call]") == 2
+        assert contents.count("[CASE] 第 ") == 2
         assert "Round 001/002 开始" in contents and "Round 002/002 结束" in contents
-        case_line = next(line for line in contents.splitlines() if "开始用例 test_case.py::test_bad" in line)
+        case_line = next(line for line in contents.splitlines() if "[CASE] 第 1 轮 test_case.py::test_bad" in line)
         timestamp, level, _, message = case_line.split(" | ", 3)
         datetime.strptime(timestamp, "%Y-%m-%d %H:%M:%S")
-        assert level.strip() == "INFO" and message == "开始用例 test_case.py::test_bad"
+        assert level.strip() == "INFO" and message == "[CASE] 第 1 轮 test_case.py::test_bad"
         assert "AssertionError" in contents
+        assert "[call] test_case.py:1 | AssertionError" in terminal.stream.getvalue()
         assert str(logs[0]) in terminal.stream.getvalue()
 
 
@@ -154,12 +160,14 @@ def test_bad(test_logger, caplog):
     assert "MODULE_INFO_MARKER" in saved
     assert "\nCASE_PRINT_MARKER\n" in saved
     assert "AssertionError" in saved
+    assert "[FAIL]" in saved and "测试结束" in saved
+    assert "MODULE_INFO_MARKER" in normal.stdout
     (tmp_path / "project.yaml").write_text("execution: {output_dir: ., name: verbose}", encoding="utf8")
     verbose = subprocess.run(base + ["--log-cli-level=DEBUG"], cwd=tmp_path, env=env, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30)
     assert verbose.returncode == 1
     assert any("DEBUG" in line and line.endswith("CASE_DEBUG_MARKER") for line in verbose.stdout.splitlines())
     assert "PASS_DEBUG_MARKER" in verbose.stdout
-    assert not any("用例失败，阶段=call" in line for line in verbose.stdout.splitlines())
+    assert verbose.stdout.count("[FAIL]") == 1
 
 
 def test_interactive_terminal_refreshes_without_losing_failures(monkeypatch):
@@ -174,3 +182,68 @@ def test_interactive_terminal_refreshes_without_losing_failures(monkeypatch):
     assert "50% 1/2" in stream.getvalue()
     assert "最近失败: A 第 1 轮 test_bad" in stream.getvalue()
     assert "\x1b[" in stream.getvalue()
+
+
+def test_failure_chain_independent_of_terminal(tmp_path):
+    """无 Step、双阶段失败及关闭终端堆栈时仍可定位主异常。"""
+    (tmp_path / "project.yaml").write_text("execution: {output_dir: ., name: out}", encoding="utf8")
+    (tmp_path / "conftest.py").write_text('pytest_plugins = ["exfw.pytest_framework.plugin"]\n', encoding="utf8")
+    case = tmp_path / "test_failure.py"
+    case.write_text("""import pytest
+@pytest.fixture
+def resource():
+    yield
+    raise RuntimeError("cleanup-error")
+def test_raise(resource):
+    try:
+        raise LookupError("missing-button")
+    except LookupError as exc:
+        raise ValueError("click-error") from exc
+""", encoding="utf8")
+    proc = subprocess.run([sys.executable, "-m", "pytest", "-q", "--tb=no", "-p", "no:cacheprovider",
+                           "--project-config", "project.yaml", case.name], cwd=tmp_path,
+                          capture_output=True, encoding="utf8", errors="replace", timeout=30)
+    assert proc.returncode == 1, proc.stdout + proc.stderr
+    data = json.loads((tmp_path / "out/session_result.json").read_text(encoding="utf8"))
+    result = data["rounds"][0]["cases"][0]
+    assert result["failure"]["phase"] == "call" and result["failure"]["line"] == 10
+    assert "missing-button" in result["failure"]["message"]
+    assert all(s in result["longrepr"] for s in ("missing-button", "click-error", "cleanup-error"))
+    log = (tmp_path / "out/execution.log").read_text(encoding="utf8")
+    assert log.count("[FAIL]") == 2 and "cleanup-error" in log
+    assert "pluggy/" not in log.replace("\\\\", "/")
+
+
+def test_failure_scene_is_best_effort(tmp_path):
+    import logging
+    from unittest.mock import Mock
+    from exfw.models.dynamic.base_case import DynamicCase
+
+    case = SimpleNamespace(test_logger=logging.getLogger("test.scene"),
+                           device=Mock(), capture_failure_screenshot=Mock(),
+                           case_artifacts=SimpleNamespace(root_dir=tmp_path, case_dir=tmp_path / "case"))
+    case.capture_failure_screenshot.return_value = "pictures/error.png"
+    case.device.top_activity.return_value = ("pkg", "pkg.Main")
+    scene = DynamicCase._failure_scene(case)
+    assert (tmp_path / scene["screenshot"]) == tmp_path / "case/pictures/error.png"
+    assert scene["activity"] == "pkg.Main"
+    case.capture_failure_screenshot.side_effect = OSError("disk full")
+    assert DynamicCase._failure_scene(case)["package"] == "pkg"
+    case.device.top_activity.side_effect = ConnectionError("offline")
+    assert DynamicCase._failure_scene(case) == {}
+
+
+def test_checkpoint_keeps_cause_after_failed_recovery():
+    import pytest
+    from exfw.replay.engine import CheckpointError, ReplayAbortError, ReplayEngine
+    from exfw.replay.nodes import CheckpointNode
+
+    def check():
+        raise LookupError("missing camera")
+
+    for replay, expected in [(False, CheckpointError), (True, ReplayAbortError)]:
+        engine = ReplayEngine(max_probe_per_recover=1)
+        engine.replay_enabled = replay
+        with pytest.raises(expected) as caught:
+            engine.submit(CheckpointNode(check, "camera"))
+        assert isinstance(caught.value.__cause__, LookupError)

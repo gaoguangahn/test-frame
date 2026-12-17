@@ -78,7 +78,7 @@ uv run python -m pytest tests/dynamic --testbed lab_a
 | `--project-config PATH` | 指定项目 YAML。省略时从 pytest 项目根目录向上查找 `project.yaml`。 |
 | `--testbed NAME` | 选择一个测试床。配置里只有一个测试床时可省略，配置多个时必填。 |
 | `--task-id ID` | 传入统一任务 ID，省略时自动生成。 |
-| `--log-cli-level=INFO` 或 `DEBUG` | 实时输出步骤或更详细的模块日志。 |
+| `--log-cli-level=INFO` 或 `DEBUG` | 默认 INFO 实时输出步骤，DEBUG 显示模块细节。 |
 | `--collect-only -q` | 列出选中的用例。收集时不创建结果目录或上传。 |
 
 直接运行 pytest 时，解析和上传与 runner 共用 YAML 配置。用例产物位于会话目录下的 `round_001/` 等轮次目录。失败堆栈和详细日志可在 `execution.log` 查看，执行状态在 `session_result.json`，解析明细在 `parsed_results.json`。使用命名任务时，请在每次测试前自行设置未使用的任务名。
@@ -169,3 +169,9 @@ uv run python -m exfw.models.dynamic.result.execution_html --task-dir $batchDir
 - 模拟键盘点击时，`self.keyboard_factory(self.device)` 默认从用例旁的 `resources/keyboard/<device.model>/` 读取资源。需要另选位置时，可在测试套中覆盖模块级 `dynamic_keyboard_resources_dir` fixture。
 - 日志采集项和解析映射由模型内部维护。[采集说明](capture/README.md) · [解析配置](analyse/profile.yaml)
 - 可对历史结果重解析。报告展示平台的后续设计也有单独的交接资料。[维护工具](tools/README.md) · [报告平台交接](../../../../docs/report_platform_handoff.md)
+
+## 失败排查
+
+先查看 Runner 的失败摘要或设备目录中的 execution.log。Runner 的 finish 事件包含用例结果和通用 failure，详细堆栈保留在本地 session_result.json。事件不等待性能指标解析，外部调度服务可按需接入。Runner 自身调度异常查看 runner.log。
+
+动态用例在 call 失败后、teardown 前尝试抓取现场，结果位于用例 extensions.dynamic_model.failure_scene。screenshot 相对设备输出目录，package 和 activity 仅在读取成功时存在。失败现场与步骤截图分别记录。

@@ -1,31 +1,44 @@
-"""记录用例开始和 pytest 失败报告。"""
+"""每个失败阶段在发生处记一次摘要和短堆栈，终端源码展示交由 pytest。"""
 import logging
 
 import pytest
 
+from exfw.pytest_framework.core.failure import summary
 from exfw.pytest_framework.core.logging_setup import failure_logger
+from exfw.pytest_framework.core.runtime import EXFW_CURRENT_ROUND_KEY
+from exfw.pytest_framework.result.store import SESSION_RESULT_KEY
 
-logger = logging.getLogger(__name__)
+logger = logging.getLogger("exfw.case")
 
 
 @pytest.hookimpl(tryfirst=True)
 def pytest_runtest_protocol(item: pytest.Item) -> None:
-    path, separator, test_name = item.nodeid.partition("::")
-    logger.info("开始用例 %s%s%s", path.rsplit("/", 1)[-1], separator, test_name)
+    # 多轮调度会重用同一 item，不能把上一轮步骤带入下一轮。
+    item._exfw_steps = []
+    logger.info("[CASE] 第 %s 轮 %s", item.config.stash.get(EXFW_CURRENT_ROUND_KEY, 1), item.nodeid)
 
 
+@pytest.hookimpl(tryfirst=True)
 def pytest_runtest_logreport(report: pytest.TestReport) -> None:
     if not report.failed:
         return
-
-    details = [report.longreprtext]
-    captured_streams = (f"Captured stdout {report.when}", f"Captured stderr {report.when}")
-    details.extend(f"{name}\n{content}" for name, content in report.sections if name in captured_streams)
-    failure_logger.error(
-        "用例失败，阶段=%s，nodeid=%s\n%s", report.when, report.nodeid, "\n".join(details)
-    )
+    logger.error("[FAIL] %s | %s", report.nodeid,
+                 summary(getattr(report, "exfw_failure", None)) or report.when)
+    streams = (f"Captured stdout {report.when}", f"Captured stderr {report.when}")
+    details = [getattr(report, "exfw_short", None) or report.longreprtext]
+    details.extend(f"{name}\n{content}" for name, content in report.sections if name in streams)
+    failure_logger.error("%s", "\n".join(details))
 
 
 def pytest_collectreport(report: pytest.CollectReport) -> None:
     if report.failed:
         failure_logger.error("收集用例失败，nodeid=%s\n%s", report.nodeid, report.longreprtext)
+
+
+@pytest.hookimpl(trylast=True)
+def pytest_sessionfinish(session, exitstatus):
+    store = session.config.stash.get(SESSION_RESULT_KEY, None)
+    if store:
+        counts = store.data.summary
+        failure_logger.info("测试结束 exit=%s 总计=%s 通过=%s 失败=%s 跳过=%s 异常=%s",
+            int(exitstatus), *(counts.get(k, 0) for k in ("total", "passed", "failed", "skipped", "error")))

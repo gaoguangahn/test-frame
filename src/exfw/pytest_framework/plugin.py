@@ -1,3 +1,4 @@
+"""注册通用测试入口，初始化运行配置、日志和轮次调度。"""
 from __future__ import annotations
 
 import logging
@@ -120,8 +121,16 @@ def pytest_configure(config: pytest.Config) -> None:
 
         log_file, close_logging = configure_logging(run_config.output_dir)
         config.add_cleanup(close_logging)
-        # 文件保存 DEBUG，失败报告默认只附带 WARNING 及以上的日志。
+        # 终端和文件各自控制详细程度。尊重显式 --tb 和 pytest 配置。
+        args = (*config.getini("addopts"), *os.getenv("PYTEST_ADDOPTS", "").split(),
+                *config.invocation_params.args)
+        if config.option.tbstyle == "auto" and not any(str(arg).split("=")[0] == "--tb" for arg in args):
+            config.option.tbstyle = "short"
         if config.pluginmanager.hasplugin("logging"):
+            if not os.environ.get("EXFW_RUNNER_MODE") and not (
+                config.getoption("log_cli_level") or config.getini("log_cli_level")
+            ):
+                config.option.log_cli_level = "INFO"
             if config.getoption("log_level") is None and not config.getini("log_level"):
                 config.option.log_level = "WARNING"
 
@@ -135,9 +144,9 @@ def pytest_configure(config: pytest.Config) -> None:
         )
 
         logger.info(
-            "框架初始化完成，testbed=%s，devices=%s，log_file=%s",
-            run_config.testbed_name,
-            [device.name for device in run_config.device_specs],
+            "测试开始 task=%s testbed=%s devices=%s rounds=%s log=%s",
+            run_config.task_id, run_config.testbed_name,
+            [device.serial for device in run_config.device_specs], run_config.rounds,
             log_file,
         )
 

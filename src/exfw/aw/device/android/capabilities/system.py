@@ -194,7 +194,7 @@ class SystemCapability(AndroidCapability):
             self.connection.replace_ui_device(d_new)
             return d_new
         except Exception as e:
-            self.logger.error(f"reboot device failed: {e}")
+            e.add_note(f"设备重启失败：{self.serial}")
             raise
 
     def reset_uiautomator_service(self):
@@ -228,9 +228,5 @@ class SystemCapability(AndroidCapability):
                 last_error = e
                 self.logger.warning(f"第 {i + 1} 次重启/验证失败: {e}")
                 time.sleep(2.0)
-
-        self.logger.error(
-            "UIAutomator 服务多次重启均失败，可能需要人工介入或硬重启设备。"
-        )
 
         raise RuntimeError("UIAutomator 服务多次重启均失败") from last_error

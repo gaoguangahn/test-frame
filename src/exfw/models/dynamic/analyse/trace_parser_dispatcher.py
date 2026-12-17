@@ -224,7 +224,7 @@ class TraceParserDispatcher:
 
         success_count = sum(item["success"] for item in results)
 
-        self.logger.info(
+        self.logger.debug(
             "Trace 批次解析完成：path=%s, total=%s, success=%s, failed=%s",
             trace_path,
             len(results),

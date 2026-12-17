@@ -125,7 +125,7 @@ class SimpleperfCollector:
                 with self._state_lock:
                     self._active_sessions[serial] = active_session
 
-                self.logger.info(
+                self.logger.debug(
                     "[%s] Simpleperf 启动成功：path=%s, pids=%s",
                     serial,
                     simpleperf_path,
@@ -166,7 +166,7 @@ class SimpleperfCollector:
                 with self._state_lock:
                     self._active_sessions.pop(serial, None)
 
-                self.logger.info(
+                self.logger.debug(
                     "[%s] Simpleperf 停止成功：path=%s",
                     serial,
                     active_session.simpleperf_path,
@@ -253,7 +253,7 @@ class SimpleperfCollector:
             daemon=True,
         ).start()
 
-        self.logger.info(
+        self.logger.debug(
             "[%s] 定时 Simpleperf 启动成功：path=%s, duration=%ss, pids=%s",
             serial,
             active_session.simpleperf_path,
@@ -270,7 +270,7 @@ class SimpleperfCollector:
             return_code = active_session.process.wait()
 
             if return_code == 0:
-                self.logger.info(
+                self.logger.debug(
                     "[%s] 定时 Simpleperf 自动结束：path=%s",
                     serial,
                     active_session.simpleperf_path,
@@ -335,7 +335,7 @@ class SimpleperfCollector:
         for serial in serials:
             self.stop(serial)
 
-        self.logger.info("所有设备的 Simpleperf 停止操作已执行。")
+        self.logger.debug("所有设备的 Simpleperf 停止操作已执行。")
 
     def get_pid_list(
         self,

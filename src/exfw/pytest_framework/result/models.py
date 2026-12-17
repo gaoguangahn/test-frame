@@ -13,6 +13,7 @@ class CaseResult:
     started_at: float | None = None
     stopped_at: float | None = None
     longrepr: str | None = None
+    failure: dict[str, Any] | None = None
     steps: list[dict[str, Any]] = field(default_factory=list)
     artifacts: dict[str, str] = field(default_factory=dict)
     time_source: str | None = None

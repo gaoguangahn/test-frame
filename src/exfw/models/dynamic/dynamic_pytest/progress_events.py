@@ -32,7 +32,9 @@ def pytest_runtest_protocol(item, nextitem):
         result = ("FAILED" if any(r.failed for r in reports) else
                   "SKIPPED" if any(r.skipped for r in reports) else
                   "PASSED" if reports else "UNKNOWN")
-        _emit("finish", outcome=result, **info)
+        # 与 CaseResult 采用同一主失败；完整异常链只在本地保存。
+        failure = next((getattr(r, "exfw_failure", None) for r in reports if r.failed), None)
+        _emit("finish", outcome=result, failure=failure, **info)
     finally:
         del item._exfw_progress_reports
 

@@ -1,3 +1,4 @@
+"""按阶段记录用例，合并执行和清理失败，最终结果以首个失败阶段为准。"""
 from __future__ import annotations
 
 import time
@@ -6,6 +7,8 @@ from typing import Any
 
 import pytest
 
+from exfw.pytest_framework.core.failure import attach_failure
+from exfw.pytest_framework.core.logging_setup import failure_logger
 from exfw.pytest_framework.core.artifacts import build_case_artifacts
 from exfw.pytest_framework.core.runtime import (
     EXFW_CURRENT_ROUND_KEY,
@@ -26,6 +29,10 @@ def pytest_runtest_makereport(item: pytest.Item, call: pytest.CallInfo):
     outcome = yield
     report: pytest.TestReport = outcome.get_result()
 
+    attach_failure(item, call, report)
+    # 实时日志已显示时避免 pytest 在失败末尾再次回放；保留 stdout/stderr。
+    if item.config.getoption("log_cli_level", default=None):
+        report.sections[:] = [(k, v) for k, v in report.sections if not k.startswith("Captured log ")]
     if report.when == "setup":
         phase_reports: dict[str, pytest.TestReport] = {}
     else:
@@ -63,6 +70,9 @@ def pytest_runtest_makereport(item: pytest.Item, call: pytest.CallInfo):
     )
 
     get_session_result_store(config).set_case(current_round, result)
+    if report.when == "teardown" and result.outcome != "failed":
+        label = {"passed": "PASS", "skipped": "SKIP"}.get(result.outcome, result.outcome)
+        failure_logger.info("[%s] %s | %.2fs", label, result.nodeid, result.duration)
 
 
 def _should_write_result(report: pytest.TestReport) -> bool:
@@ -113,7 +123,11 @@ def _build_case_result(
         duration=duration,
         started_at=_convert_timestamp(started_at, time_context),
         stopped_at=_convert_timestamp(stopped_at, time_context),
-        longrepr=_longrepr_text(final_report),
+        failure=getattr(final_report, "exfw_failure", None),
+        longrepr="\n\n".join(
+            f"[{r.when}]\n{getattr(r, 'exfw_detail', None) or r.longreprtext}"
+            for r in phase_reports.values() if r.failed
+        ) or _longrepr_text(final_report),
         steps=steps,
         artifacts=_build_artifacts_index(
             output_dir=run_config.output_dir,

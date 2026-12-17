@@ -1,3 +1,4 @@
+"""设备文件传输与删除，失败上下文随原始异常上抛。"""
 import shlex
 
 from .base import AndroidCapability
@@ -10,18 +11,14 @@ class FilesCapability(AndroidCapability):
         try:
             self.connection.adb.pull(phone_path, local_path)
         except Exception as e:
-            self.logger.error(
-                f"ADB pull failed: {phone_path} -> {local_path}, error: {e}"
-            )
+            e.add_note(f"ADB pull 失败: {phone_path} -> {local_path}")
             raise
 
     def push_file(self, local_path: str, phone_path: str):
         try:
             self.connection.adb.push(local_path, phone_path)
         except Exception as e:
-            self.logger.error(
-                f"ADB push failed: {local_path} -> {phone_path}, error: {e}"
-            )
+            e.add_note(f"ADB push 失败: {local_path} -> {phone_path}")
             raise
 
     def delete_files(self, file_paths: list[str]):
@@ -33,5 +30,5 @@ class FilesCapability(AndroidCapability):
             quoted_paths = " ".join(shlex.quote(p) for p in file_paths)
             self.shell_cmd(f"rm -f {quoted_paths}")
         except Exception as e:
-            self.logger.error(f"ADB delete files failed: {file_paths}, error: {e}")
+            e.add_note(f"ADB 删除文件失败: {file_paths}")
             raise

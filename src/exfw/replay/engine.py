@@ -63,6 +63,7 @@ class ReplayEngine:
         self.plan = Plan()
         self.current_node: Node | None = None
         self.replay_enabled: bool = True
+        self._checkpoint_error: Exception | None = None
 
         self._recover_count = 0
         # 恢复周期次数上限：限制最多进入多少次 _recover
@@ -120,7 +121,8 @@ class ReplayEngine:
             raise OperationError(f"操作异常（不回放）: {node}") from error
 
         if node.is_checkpoint and result is False:
-            raise CheckpointError(f"检查点未通过: {node}")
+            cause, self._checkpoint_error = self._checkpoint_error, None
+            raise CheckpointError(f"检查点未通过: {node}") from cause
 
         return result
 
@@ -136,6 +138,7 @@ class ReplayEngine:
             node = self.current_node
 
             if node.is_checkpoint:
+                self._checkpoint_error = None
                 ok = self._run_node(node)
 
                 if ok:
@@ -143,9 +146,11 @@ class ReplayEngine:
                     continue
 
                 # 检查点未通过 → 恢复
+                cause, self._checkpoint_error = self._checkpoint_error, None
+                self.logger.warning("检查点未通过，尝试恢复：%s%s", node, f" ({cause})" if cause else "")
                 anchor = self._recover()
                 if anchor is None:
-                    raise ReplayAbortError(f"恢复失败：检查点 {node} 重试耗尽")
+                    raise ReplayAbortError(f"恢复失败：检查点 {node} 重试耗尽") from cause
                 # anchor 是找到的检查点锚；从其后继重放。锚若是链表尾节点，
                 # anchor.next=None，主循环自然结束（本次提交恰好完成）
                 self.current_node = anchor.next
@@ -190,7 +195,7 @@ class ReplayEngine:
             raise
         except Exception as e:
             if node.is_checkpoint:
-                self.logger.warning(f"检查点异常 {node}: {e}")
+                self._checkpoint_error = e
                 result = False
                 node.result = False
             else:
@@ -207,9 +212,6 @@ class ReplayEngine:
                 self.on_step(node, ok, duration)
             except Exception as e:
                 self.logger.warning(f"on_step 钩子异常: {e}")
-
-        if node.is_checkpoint and result is False:
-            self.logger.warning(f"检查点未通过 {node}")
 
         return result
 
@@ -228,7 +230,7 @@ class ReplayEngine:
 
         self._recover_count += 1
         if self._recover_count > self.max_recover:
-            self.logger.error(f"恢复次数超限 ({self.max_recover})")
+            self.logger.debug("恢复次数超限 (%s)", self.max_recover)
             return None
 
         for attempt in range(self.max_probe_per_recover):
@@ -247,7 +249,7 @@ class ReplayEngine:
                 )
                 return anchor
 
-        self.logger.error(
+        self.logger.debug(
             f"无可用恢复锚点（第 {self._recover_count} 个恢复周期，已探测 {self.max_probe_per_recover} 次）"
         )
         return None

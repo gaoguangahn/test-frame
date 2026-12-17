@@ -91,9 +91,6 @@ def pytest_configure(config: pytest.Config) -> None:
         )
         logger.info("动态模型结果处理：解析=%s，上传=%s", processing.analysis_enabled, processing.upload_enabled)
 
-        if task_id is not None:
-            logger.info("动态模型测试任务 ID 已创建：task_id=%s", task_id)
-
     round_task_runner = get_or_create_round_task_runner(config)
 
     round_task_runner.add_task(
@@ -104,7 +101,7 @@ def pytest_configure(config: pytest.Config) -> None:
         )
     )
 
-    logger.info("动态模型 pytest 扩展初始化完成。")
+    logger.debug("动态模型 pytest 扩展初始化完成。")
 
 
 @pytest.hookimpl(hookwrapper=True, tryfirst=True)
@@ -142,7 +139,12 @@ def pytest_runtest_makereport(item: pytest.Item, call: pytest.CallInfo):
     if report.when != "call" or not report.failed:
         return
 
-    setattr(item, "_dynamic_call_failed", True)
+    capture = getattr(item, "_dynamic_capture_failure", None)
+    if capture is not None:
+        try:
+            capture()
+        except Exception as error:
+            logging.getLogger(__name__).warning("采集失败现场异常：%s", error)
 
     runtime = item.config.stash.get(DYNAMIC_MODEL_RUNTIME_KEY, None)
     if runtime is None:
@@ -161,7 +163,7 @@ def pytest_runtest_makereport(item: pytest.Item, call: pytest.CallInfo):
         return
 
     runtime.recovery_required_serials.add(serial)
-    logging.getLogger("exfw.dynamic_model.plugin").warning(
+    logging.getLogger("exfw.dynamic_model.plugin").debug(
         "动态模型用例失败，已标记下个用例开始前恢复桌面：nodeid=%s, serial=%s",
         item.nodeid,
         serial,

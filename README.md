@@ -84,12 +84,12 @@ uv run python -m pytest tests/generic --testbed lab_a
 | `--project-config PATH` | 指定 YAML 文件。省略时从 pytest 项目根目录向上查找 `project.yaml`。 |
 | `--testbed NAME` | 一次 pytest 选择一个测试床。使用 `GenericCase` 时显式指定，名称对应 YAML 中的键。 |
 | `--task-id ID` | 指定批次任务 ID，省略时自动生成。 |
-| `--log-cli-level=INFO` 或 `DEBUG` | pytest 实时日志级别。INFO 看步骤，DEBUG 看模块细节。 |
+| `--log-cli-level=INFO` 或 `DEBUG` | 默认 INFO 显示业务步骤，DEBUG 查看模块细节。 |
 | `--collect-only -q` | 仅列出选中的用例，便于核对目录、类名或测试方法名，不创建任务输出目录。 |
 
 输出位置、任务名和重复次数在 YAML 的 `execution.output_dir`、`execution.name`、`execution.rounds` 中配置。轮数省略时执行一遍，显式设为 `1` 也会启用轮次生命周期。
 
-调试时终端保留 pytest 进度和失败摘要。以上述配置和 `lab_a` 为例，打开 `outputs/home-debug/lab_a/execution.log` 可查步骤和失败堆栈，`session_result.json` 会随执行更新。各用例产物位于 `round_001/<用例目录>/` 等轮次目录。每次运行使用新的任务名，框架会拒绝覆盖已有任务目录。
+默认终端使用短堆栈，传 `--tb=long` 可展开。详细异常链始终保存在 `session_result.json` 的 `longrepr` 中。以上述配置和 `lab_a` 为例，打开 `outputs/home-debug/lab_a/execution.log` 可查步骤和失败堆栈，`session_result.json` 会随执行更新。各用例产物位于 `round_001/<用例目录>/` 等轮次目录。每次运行使用新的任务名，框架会拒绝覆盖已有任务目录。
 
 ## 工程资料
 

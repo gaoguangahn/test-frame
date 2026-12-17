@@ -1,7 +1,8 @@
+"""Android 控件查找与交互；动作失败保留查找条件，输入操作不记录原文。"""
 import lxml.etree as etree
 import uiautomator2 as u2
 
-from ...errors import InvalidArgumentError, OperationError
+from ...errors import ElementNotFoundError, InvalidArgumentError, OperationError
 from .base import AndroidCapability
 
 
@@ -65,6 +66,43 @@ class UiCapability(AndroidCapability):
 
         return None
 
+    def _perform_click(self, action, obj, point, duration, **conditions):
+        selector = self._build_selector(**conditions)
+        target = "已传入控件" if obj is not None else ", ".join(
+            f"{key}={str(value)[:100]!r}" for key, value in selector.items()
+        )
+        if obj is None and point is not None:
+            target += f" 坐标={point}"
+        if not target:
+            raise InvalidArgumentError(f"{action}需要控件、选择条件或坐标")
+        self.logger.debug("%s %s", action, target)
+        timeout = 1
+        if obj is None and selector:
+            try:
+                obj = self.find_element(**selector, timeout=timeout)
+            except Exception as exc:
+                exc.add_note(f"{action}查找控件异常，{target}")
+                raise
+        if obj is None and point is None:
+            raise ElementNotFoundError(f"{action}失败，等待 {timeout}s 未找到控件，{target}")
+        if obj is None and selector:
+            self.logger.debug("控件未匹配，使用备用坐标 %s", point)
+        try:
+            if action == "点击" and obj is not None:
+                obj.click()
+                return
+            x, y = obj.center() if obj is not None else point
+            if action == "点击":
+                self.device.click(x, y)
+            elif action == "双击":
+                self.device.double_click(x, y, duration=duration)
+            else:
+                self.device.long_click(x, y, duration=duration)
+        except Exception as exc:
+            # 保留底层异常类型，避免破坏断连恢复和调用方已有的异常处理。
+            exc.add_note(f"{action}执行异常，{target}")
+            raise
+
     def click(
         self,
         *,
@@ -79,30 +117,10 @@ class UiCapability(AndroidCapability):
     ):
         """点击一个元素, 支持已查找到的 UiObject、selector 或坐标。"""
 
-        if obj is not None:
-            obj.click()
-            return
-
-        obj = self.find_element(
-            text=text,
-            textMatches=textMatches,
-            resourceId=resourceId,
-            description=description,
-            descriptionMatches=descriptionMatches,
-            className=className,
-            timeout=1,
-        )
-
-        if obj is not None:
-            obj.click()
-            return
-
-        if point is not None:
-            x, y = point
-            self.device.click(x, y)
-            return
-
-        raise OperationError("click failed")
+        self._perform_click("点击", obj, point, None,
+                            text=text, textMatches=textMatches, resourceId=resourceId,
+                            description=description, descriptionMatches=descriptionMatches,
+                            className=className)
 
     def double_click(
         self,
@@ -119,31 +137,10 @@ class UiCapability(AndroidCapability):
     ):
         """双击某个元素, 支持已查找到的 UiObject、selector 或坐标。"""
 
-        if obj is not None:
-            x, y = obj.center()
-            self.device.double_click(x, y, duration=duration)
-            return
-
-        obj = self.find_element(
-            text=text,
-            textMatches=textMatches,
-            resourceId=resourceId,
-            description=description,
-            descriptionMatches=descriptionMatches,
-            className=className,
-            timeout=1,
-        )
-        if obj is not None:
-            x, y = obj.center()
-            self.device.double_click(x, y, duration=duration)
-            return
-
-        if point is not None:
-            x, y = point
-            self.device.double_click(x, y, duration=duration)
-            return
-
-        raise OperationError("double click failed")
+        self._perform_click("双击", obj, point, duration,
+                            text=text, textMatches=textMatches, resourceId=resourceId,
+                            description=description, descriptionMatches=descriptionMatches,
+                            className=className)
 
     def long_click(
         self,
@@ -160,36 +157,16 @@ class UiCapability(AndroidCapability):
     ):
         """长按某个元素, 支持已查找到的 UiObject、selector 或坐标。"""
 
-        if obj is not None:
-            x, y = obj.center()
-            self.device.long_click(x, y, duration=duration)
-            return
-
-        obj = self.find_element(
-            text=text,
-            textMatches=textMatches,
-            resourceId=resourceId,
-            description=description,
-            descriptionMatches=descriptionMatches,
-            className=className,
-            timeout=1,
-        )
-        if obj is not None:
-            x, y = obj.center()
-            self.device.long_click(x, y, duration=duration)
-            return
-
-        if point is not None:
-            x, y = point
-            self.device.long_click(x, y, duration=duration)
-            return
-
-        raise OperationError("long click failed")
+        self._perform_click("长按", obj, point, duration,
+                            text=text, textMatches=textMatches, resourceId=resourceId,
+                            description=description, descriptionMatches=descriptionMatches,
+                            className=className)
 
     def set_text(self, text: str, obj: u2.UiObject | None = None):
         """输入文本, obj 为 None 时, 在聚焦控件输入或者adb输入"""
         if not isinstance(text, str):
-            raise InvalidArgumentError(f"invalid text: {text}")
+            raise InvalidArgumentError("输入内容必须是字符串")
+        self.logger.debug("输入文本，长度=%d", len(text))
 
         if obj is not None:
             obj.set_text(text, timeout=3)

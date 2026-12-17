@@ -36,7 +36,7 @@ class RoundTaskRunner:
         started_tasks: list[RoundTask] = []
 
         for task in self._tasks:
-            self._logger.info(
+            self._logger.debug(
                 "执行 round 前置任务：round=%03d, task=%s",
                 context.round_no,
                 task.name,
@@ -67,7 +67,7 @@ class RoundTaskRunner:
         """
         for task in reversed(started_tasks):
             try:
-                self._logger.info(
+                self._logger.debug(
                     "执行 round 后置任务：round=%03d, task=%s",
                     context.round_no,
                     task.name,

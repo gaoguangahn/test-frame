@@ -1,3 +1,4 @@
+"""每个 pytest 会话共用一个执行日志，文件专用消息不再传播到终端。"""
 from __future__ import annotations
 
 import logging

@@ -335,3 +335,29 @@ def test_datetime_shell_backend_is_explicit_and_checks_permission(phone_driver, 
     backend.deny_time = True
     with pytest.raises(ShellCommandError, match="Operation not permitted"):
         driver.set_datetime(value, backend="shell")
+
+
+def test_click_diagnostics_and_fallback(caplog):
+    """选择器未命中与执行失败分别保留现场，同时验证坐标兜底。"""
+    import logging
+    from types import SimpleNamespace
+    from unittest.mock import MagicMock
+    from exfw.aw.device.android.capabilities.ui import UiCapability
+    from exfw.aw.device.errors import ElementNotFoundError
+
+    device = MagicMock()
+    ui = UiCapability(SimpleNamespace(device=device, logger=logging.getLogger("test.ui")))
+    device.return_value.wait.return_value = False
+    for click in (ui.click, ui.double_click, ui.long_click):
+        with pytest.raises(ElementNotFoundError, match="resourceId=.*button"):
+            click(resourceId="button")
+    ui.click(text="设置", point=(5, 10))
+    device.click.assert_called_once_with(5, 10)
+    device.return_value.wait.return_value = True
+    device.return_value.click.side_effect = ConnectionError("offline")
+    with pytest.raises(ConnectionError) as failed:
+        ui.click(description="快捷设置")
+    assert "快捷设置" in failed.value.__notes__[0]
+    with caplog.at_level(logging.DEBUG):
+        ui.set_text("private-input")
+    assert "private-input" not in caplog.text

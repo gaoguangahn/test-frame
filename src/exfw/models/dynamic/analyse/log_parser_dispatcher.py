@@ -173,7 +173,7 @@ class LogParserDispatcher:
 
         success_count = sum(item["success"] for item in results)
 
-        self.logger.info(
+        self.logger.debug(
             "Log 批次解析完成：path=%s, total=%s, success=%s, failed=%s",
             log_path,
             len(results),

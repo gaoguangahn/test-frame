@@ -1,3 +1,4 @@
+"""设备层公共异常，区分参数、目标查找、操作执行和连接错误。"""
 class ActionError(Exception):
     """Base class for all action errors."""
 
@@ -16,6 +17,12 @@ class OperationError(ActionError):
     """Low level device operation failed."""
 
     default_code = "DEVICE_OPERATION_ERROR"
+
+
+class ElementNotFoundError(OperationError):
+    """在指定时间内没有匹配到目标控件。"""
+
+    default_code = "ELEMENT_NOT_FOUND"
 
 
 class InvalidArgumentError(ActionError):
