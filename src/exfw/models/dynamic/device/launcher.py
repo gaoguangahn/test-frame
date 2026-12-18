@@ -11,7 +11,7 @@ from ..action_stats import record_action
 class DynamicLauncherMixin:
     @record_action
     def start_app(self, app_name: str, max_pages: int = 6):
-        """通过APP名称启动应用"""
+        """回到桌面首页，按图标文字或描述启动应用，最多查找 max_pages 页。"""
 
         # 连续点击两次 home 键，确保进入桌面第一页
         self.press("home")
@@ -26,9 +26,10 @@ class DynamicLauncherMixin:
 
         for _ in range(max_pages):
             for kwargs in selectors:
-                obj = self.device(**kwargs)
-                if obj.exists(timeout=1):
-                    obj.click()
+                obj = self._driver.find_element(timeout=1, **kwargs)
+                if obj is not None:
+                    # 内部点击不单独计入测试动作，启动仍按 start_app 统计。
+                    self._driver.click(obj=obj)
                     return
 
             self.home_slide(direction=Direction.LEFT, steps=8)
@@ -40,7 +41,7 @@ class DynamicLauncherMixin:
         """获取桌面所有应用图标信息, 请保证在桌面"""
 
         page_apps = {}
-        ui_info_str = self.device.dump_hierarchy(compressed=True)
+        ui_info_str = self._driver.dump_ui_hierarchy(compressed=True)
         if not ui_info_str:
             return page_apps
 
