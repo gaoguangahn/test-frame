@@ -46,7 +46,7 @@ class TestSettings(DynamicCase):
             self.device.start_pkg("com.android.settings")
 ```
 
-用例可以用 `self.step()` 记录步骤和截图，通过 `self.page_waiter` 检查页面。Trace 使用 `self.tracer.collect()` 包住需要测量的操作，命名和动作示例见 [动态模型用例规范](../../../../docs/agent_case_profile.md)。
+用例可以用 `self.step()` 记录步骤和截图，通过 `self.page_waiter` 检查页面。Trace 使用 `self.tracer.collect()` 包住需要测量的操作，命名和动作示例见 [动态模型用例规范](CASE_GUIDE.md)。
 
 ## 设备场景封装
 
@@ -58,7 +58,7 @@ class TestSettings(DynamicCase):
 
 点击、截图、停止应用等基础操作转发给驱动。页面等待、弹窗和键盘助手使用当前动态设备；键盘坐标资源可复用，助手在使用时重新绑定当前用例，避免动作进入上一用例的统计。
 
-动态模型不再提供 `self.ai` 或注入 `device_agent_factory`，也不加载 `aw/ai`。后续 AI 接入单独设计。
+动态模型不再提供 `self.ai` 或注入 `device_agent_factory`，也不加载 `aw/ai`。开发期使用 [生成 Skill](../../../../skills/generate-case/SKILL.md) 和本地 MCP。启动应用的最小示例仅展示接口，生成正式用例时遵循模型指南。
 
 ## 本地调试
 

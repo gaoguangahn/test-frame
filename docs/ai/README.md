@@ -22,4 +22,21 @@
 - find_elements 在本轮可见节点中按属性、父节点或编号过滤。返回 total，默认每页 40 条，用 offset 翻页。detail=true 增加状态和层级。摘要中的组合文字不一定是可用定位，查看节点真实属性。get_screenshot 返回同轮缓存的 JPEG。控件和截图依次采集，动画中可能有差异，必要时重新 observe。
 - click、long_click 支持 element_id 或 point。click_point 和 bounds 为 0 到 1000 的千分坐标，point_px 为实际像素。input_text 替换聚焦框内容。swipe 使用手指方向。导航有 home、back 和 open_multitask。start_pkg 和 stop_app 需要明确包名。
 - 动作后等待 1 秒，再返回 before_activity、after_activity 和新观察 after。旧 observation_id 随即失效。若返回 observation_error，先 observe 再决定是否重试。一次仅保留最近快照，无历史归档。
-- [编写脚本时可用的方法](capabilities.md)和[性能动态模型规范](dynamic-pnm.md)单独维护。弹窗策略、验证和 Trace 由脚本调用，MCP 不替用户作测试判定。
+
+## 按需复用模型封装
+
+在连接手机前即可调用 `list_actions`，按 model 过滤。例如 `{"model":"display"}`。结果给出 action、script_method、说明和参数 JSON Schema。通用模型没有额外声明时仍可使用基础设备工具。查询不会操作手机。
+
+仅在需要确认真实页面时连接设备。例如通过 call_action 进入显示设置：
+
+```json
+{"observation_id":"obs_1","action":"display.open_display_settings","args":{}}
+```
+
+把 obs_1 换成当前编号。成功后使用 after 的新编号，可继续 find_elements。脚本调用 `self.display.open_display_settings()`，不用重写内部的启动、滚动和点击。回执描述整个封装的前后状态，不代表内部每一次跳转。部分方法会改变设备状态，按需操作并恢复。交给 pytest 前先 disconnect_device，正式执行结束后如需进一步排查再重连。
+
+## 编写与扩展
+
+- 从[框架入口](../../skills/generate-case/references/framework.md)选择模型，再阅读 [通用](../../src/exfw/models/generic/CASE_GUIDE.md)、[动态](../../src/exfw/models/dynamic/CASE_GUIDE.md) 或 [显示](../../src/exfw/models/display/CASE_GUIDE.md) 的规范和相关示例。新模型在自己的目录维护 CASE_GUIDE.md 与 examples/。
+- 仅当需要直接探索场景时，参考 [显示操作声明](../../src/exfw/models/display/actions.py) 增加模型的 actions.py。SCRIPT_OBJECT 是脚本访问路径，ACTIONS 只列显式开放的实例方法，bind(driver) 使用借来的当前驱动创建临时对象。不要在导入时连接设备或加载正式测试环境，避免打开需要跨调用管理的采集服务。
+- 操作应支持关键字参数，提供完整类型、默认值和说明。调用只返回操作依据与新观察，不转发方法返回值。仅开放单次完成、无需跨调用保存状态的操作。修改清单后重启 MCP。

@@ -2,7 +2,19 @@
 
 性能动态模型用例使用 exfw。用例类继承 `DynamicCase`，通过框架注入的 `self.device`、`self.page_waiter`、`self.popup_handler` 和 `self.tracer` 完成设备操作、页面验证、遮挡处理和性能采集。
 
-参照[脚本方法速查](capabilities.md)核对调用方式。
+## 接入与参考
+
+测试床必须有 main。套件加载 exfw.pytest_framework.plugin 和 exfw.models.dynamic.dynamic_pytest.plugin，见 [配置和执行](README.md)。self.step 单独调用。手势 home(method="swipe") 计入退出统计，普通按键 home 不计入。模拟键盘可用 self.keyboard_factory(self.device).input_text，先确认用例旁 resources/keyboard/<device.model>/ 资源。
+
+- [启动与偶发登录](examples/reader_shelf.py) 展示共享 watcher、页面断言和返回桌面。
+- [循环滑动](examples/scroll_loop.py) 展示连续动作与跨轮编号。
+- 参数与返回值按需查 [动态模型方法](methods.md)。
+
+## 编写前确认
+
+按需查询 list_actions(model="dynamic")。已知桌面图标名可直接使用 dynamic.start_app，脚本只保留 self.device.start_app。它内部已经处理回首页、查找和翻页。测量这些中间动作本身时再分别处理。
+
+逐项核对保留的点击是否引发 Activity 切换，包含进入和退出页面。缺少证据且允许探索时，观察该点击前后及页面稳定后的 Activity。记录可选遮挡的识别条件和关闭手段，区分用户要验证的业务弹窗。未确认切换时不要虚构 Trace 依据。
 
 ## 用例写法
 
@@ -62,37 +74,4 @@ Trace 名称由类型和序号组成，例如 `AppSwipe1`。在同一测试方�
 
 默认在业务步骤、验证和所有循环完成后收尾。如果还需返回桌面，用 `AppExitN` 采集返回动作。若流程末尾已有返回桌面的动作，复用该动作。在采集块外断言 `self.page_waiter.wait_activity(...)`，确认顶层 Activity 已切换到目标设备的系统桌面。用例明确要求停在其他页面时，按指定终态验证。
 
-桌面 Activity 使用目标项目约定或已确认的 Launcher 完整类名。下例使用荣耀设备的桌面类名。
-
-## 用例示例
-
-假设用例要求启动阅读应用并验证书架出现。探索确认偶发登录页含“一键登录”，按返回即可继续。实际生成时用本次轨迹中的应用名、定位和识别特征。
-
-```python
-import time
-
-from exfw.models.dynamic.base_case import DynamicCase
-
-
-class TestReaderShelf(DynamicCase):
-    watcher = [{"text": "一键登录", "action": {"type": "back"}}]
-
-    def test_open_shelf(self):
-        self.step("启动阅读应用")
-        with self.tracer.collect(self.device.serial, "AppLaunch1", description="启动阅读应用"):
-            self.device.start_app(app_name="阅读")
-            time.sleep(3)
-
-        self.step("验证书架出现")
-        assert self.page_waiter.wait_ui(
-            judge_elements={"text": "书架"}, watcher=self.watcher
-        ), "启动后未看到书架"
-
-        self.step("返回系统桌面")
-        with self.tracer.collect(self.device.serial, "AppExit1", description="阅读应用返回桌面"):
-            self.device.home(method="swipe")
-            time.sleep(2)
-        assert self.page_waiter.wait_activity(
-            activity="com.hihonor.android.launcher.unihome.UniHomeLauncher", timeout=3
-        ), "用例结束后未回到系统桌面"
-```
+桌面 Activity 使用目标项目约定或已确认的 Launcher 完整类名。示例使用荣耀设备的桌面类名。

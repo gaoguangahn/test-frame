@@ -457,7 +457,7 @@ class TestDevice(BaseTestCase):
         main.home()
 ```
 
-业务模型可以继承 `BaseTestCase` 并封装自己的能力，例如动态模型的截图 step、弹窗处理、键盘能力等。
+需要通用设备选择和步骤记录时继承 `DeviceCase`，例如 GenericCase 和 DisplayCase。自定义设备注入的业务模型可以继承 `BaseTestCase` 并封装自己的能力，例如动态模型的截图 step、弹窗处理、键盘能力等。
 
 ---
 

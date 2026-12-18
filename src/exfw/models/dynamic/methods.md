@@ -1,4 +1,4 @@
-# exfw 脚本方法速查
+# 性能动态模型脚本方法速查
 
 基础驱动为 AdbDriver。动态模型的 DynamicDevice 在驱动上扩展 start_app、swipe 和桌面手势。基础驱动对应的滑动方法是 slide。下表按 DynamicCase 的写法举例，页面等待、弹窗策略和采集依赖该模型注入的对象。
 
@@ -41,4 +41,4 @@ MCP 返回的 `click_point` 是 `[x, y]`。采用坐标时，按轴除以 1000 �
 | 方法 | 参数和用法 |
 | --- | --- |
 | `self.step(description, *, screenshot=None)` | 用简短中文记录接下来要做的步骤。`screenshot` 省略时沿用框架配置。 |
-| `self.tracer.collect(serial, name, *, description="")` | 用 `with` 包住要测量的动作。`serial` 传 `self.device.serial`，`name` 用[性能动态模型规范](dynamic-pnm.md)规定的类型与编号，`description` 用中文说明本次测量的动作。 |
+| `self.tracer.collect(serial, name, *, description="")` | 用 `with` 包住要测量的动作。`serial` 传 `self.device.serial`，`name` 用[性能动态模型规范](CASE_GUIDE.md)规定的类型与编号，`description` 用中文说明本次测量的动作。 |
