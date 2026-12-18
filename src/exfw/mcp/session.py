@@ -56,24 +56,26 @@ class DeviceSession:
             raise ValueError("请使用最新 observation_id，必要时调用 observe")
         return self.snapshot
 
-    def get_screenshot(self, observation_id: str) -> Image:
-        """读取本轮已缓存截图。坐标按横纵轴分别归一化到 0 到 1000。"""
-        snap = self._current(observation_id)
-        if snap.jpeg is None:
-            raise ValueError(f"该轮截图不可用，请重新 observe。{snap.image_error}")
-        return Image(data=snap.jpeg, format="jpeg")
+    def get_screenshot(self, observation_id: str, full_size: bool = False) -> Image:
+        """读同轮缓存画面。默认 JPEG 预览，细节模糊时 full_size=true 返回全尺寸 PNG。点按用千分坐标。"""
+        data = self._current(observation_id).screenshot(full_size)
+        return Image(data=data, format="png" if full_size else "jpeg")
 
     def find_elements(self, observation_id: str, element_id: str | None = None,
                       parent_id: str | None = None, text: str | None = None,
                       text_contains: str | None = None, description: str | None = None,
                       resource_id: str | None = None, class_name: str | None = None,
-                      detail: bool = False, offset: int = 0, limit: int = 40) -> dict[str, Any]:
-        """查整棵可见树，条件取交集，默认精确匹配。detail 增加状态和父子编号。bounds 为千分坐标。"""
+                      detail: bool = False, offset: int = 0, limit: int = 40,
+                      keyword: str | None = None) -> dict[str, Any]:
+        """查本轮全部可见节点。keyword 在文本、描述或资源 ID 中模糊匹配，忽略大小写。
+        text_contains 仅匹配文本。各条件取交集，detail 增加状态与层级，bounds 为千分坐标。
+        未找到时结合 get_screenshot 判断，换页后使用新编号查询。
+        """
         if offset < 0 or limit < 1:
             raise ValueError("offset 不能为负，limit 必须为正")
         filters = dict(element_id=element_id, parent_id=parent_id, text=text,
                        description=description, resource_id=resource_id, class_name=class_name)
-        return self._current(observation_id).search(filters, text_contains, detail, offset, limit)
+        return self._current(observation_id).search(filters, text_contains, detail, offset, limit, keyword)
 
     def _act(self, observation_id, execute, **evidence):
         before = self._current(observation_id).screen

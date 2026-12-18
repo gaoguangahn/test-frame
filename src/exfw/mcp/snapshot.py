@@ -1,5 +1,7 @@
 """同一轮观察只采集一次。列表、详细查询和截图共用这一轮的数据。"""
 
+import cv2
+
 from exfw.aw.observation import capture_screen, encode_screen_jpeg, read_tree, visible_bounds
 
 
@@ -13,17 +15,28 @@ class Snapshot:
             if bounds:
                 key = self.ids.setdefault(node, f"n{index}")
                 self.nodes[key] = (node, bounds)
-        self.jpeg = None
+        self.image = None
         self.image_error = None
         try:
-            image = capture_screen(device, self.screen)
-            self.jpeg, _ = encode_screen_jpeg(image, max_edge=1440, quality=85)
+            # 仅保留本轮已遮挡密码区域的画面，Agent 请求图片时才编码。
+            self.image = capture_screen(device, self.screen)
         except Exception as error:
             self.image_error = str(error)
 
     def describe(self):
         return {**self.screen.describe(), "size_px": self.screen.size,
-                "screenshot_available": self.jpeg is not None}
+                "screenshot_available": self.image is not None}
+
+    def screenshot(self, full_size: bool) -> bytes:
+        if self.image is None:
+            raise ValueError(f"该轮截图不可用，请重新 observe。{self.image_error}")
+        if full_size:
+            ok, encoded = cv2.imencode(".png", self.image)
+            if not ok:
+                raise ValueError("PNG 编码失败")
+            return encoded.tobytes()
+        jpeg, _ = encode_screen_jpeg(self.image, max_edge=1440, quality=85)
+        return jpeg
 
     def normalize(self, point):
         return [round(v * 1000 / side) for v, side in zip(point, self.screen.size)]
@@ -46,8 +59,9 @@ class Snapshot:
                     data[attr.replace("-", "_")] = node.get(attr) == "true"
         return data
 
-    def search(self, filters, contains, detail, offset, limit):
+    def search(self, filters, contains, detail, offset, limit, keyword=None):
         matches = []
+        term = keyword.strip().casefold() if keyword else ""
         for key in self.nodes:
             if filters.get("element_id") and key != filters["element_id"]:
                 continue
@@ -56,9 +70,18 @@ class Snapshot:
                 continue
             if contains and contains not in item.get("text", ""):
                 continue
+            if term and not any(term in item.get(field, "").casefold()
+                                for field in ("text", "description", "resource_id")):
+                continue
             matches.append(key)
-        return {"observation_id": self.screen.id, "total": len(matches),
-                "elements": [self.element(k, detail) for k in matches[offset:offset + limit]]}
+        result = {"observation_id": self.screen.id, "total": len(matches),
+                  "elements": [self.element(k, detail) for k in matches[offset:offset + limit]]}
+        if not matches and (term or contains or filters.get("text")):
+            result["hint"] = "本轮可见控件中未匹配。"
+            if self.image is not None:
+                result["hint"] += "可用 get_screenshot 查看本轮画面。"
+            result["hint"] += "滚动或换页后请用新 observation_id 重新查询。"
+        return result
 
     def target(self, element_id, point):
         if (element_id is None) == (point is None):

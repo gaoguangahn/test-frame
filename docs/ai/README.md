@@ -19,7 +19,8 @@
 ## 工具边界
 
 - 每个进程绑定一台手机。connect_device 和 observe 返回 observation_id、前台包名、Activity、屏幕像素尺寸、最多 40 个交互控件和部分页面文字。多台手机显式选择 serial。disconnect_device 释放连接，进程退出也会清理。
-- find_elements 在本轮可见节点中按属性、父节点或编号过滤。返回 total，默认每页 40 条，用 offset 翻页。detail=true 增加状态和层级。摘要中的组合文字不一定是可用定位，查看节点真实属性。get_screenshot 返回同轮缓存的 JPEG。控件和截图依次采集，动画中可能有差异，必要时重新 observe。
+- find_elements 在本轮可见节点中按属性、父节点或编号过滤。返回 total，默认每页 40 条，用 offset 翻页。detail=true 增加状态和层级。摘要中的组合文字不一定是可用定位，查看节点真实属性。keyword 在 text、description、resource_id 任一属性内忽略大小写查找，text_contains 仅查文本。滚动后用新编号重新查询。
+- get_screenshot 默认返回长边最多 1440 像素的 JPEG 预览。看不清细节时用 full_size=true 返回同一帧的全尺寸 PNG。保留驱动返回的图像分辨率，无法恢复采集端已压缩的细节。两种输出都在请求时编码，共用本轮已遮挡识别到的密码区域的画面，不重新向设备抓图。控件和截图依次采集，动画中可能有差异，必要时重新 observe。
 - click、long_click 支持 element_id 或 point。click_point 和 bounds 为 0 到 1000 的千分坐标，point_px 为实际像素。input_text 替换聚焦框内容。swipe 使用手指方向。导航有 home、back 和 open_multitask。start_pkg 和 stop_app 需要明确包名。
 - 动作后等待 1 秒，再返回 before_activity、after_activity 和新观察 after。旧 observation_id 随即失效。若返回 observation_error，先 observe 再决定是否重试。一次仅保留最近快照，无历史归档。
 

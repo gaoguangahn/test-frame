@@ -10,9 +10,9 @@
 - [循环滑动](examples/scroll_loop.py) 展示连续动作与跨轮编号。
 - 参数与返回值按需查 [动态模型方法](methods.md)。
 
-## 编写前确认
+## 编写过程中确认
 
-按需查询 list_actions(model="dynamic")。已知桌面图标名可直接使用 dynamic.start_app，脚本只保留 self.device.start_app。它内部已经处理回首页、查找和翻页。测量这些中间动作本身时再分别处理。
+需要真机时先查 list_actions(model="dynamic")。已知图标名且需从桌面启动时用 call_action 调用 dynamic.start_app，脚本写 self.device.start_app。它内部已经处理回首页、查找和翻页。测量这些中间动作本身时再分别处理。
 
 逐项核对保留的点击是否引发 Activity 切换，包含进入和退出页面。缺少证据且允许探索时，观察该点击前后及页面稳定后的 Activity。记录可选遮挡的识别条件和关闭手段，区分用户要验证的业务弹窗。未确认切换时不要虚构 Trace 依据。
 

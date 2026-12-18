@@ -1,6 +1,7 @@
 """用模拟设备通过真实 stdio 工具协议验证快照和动作，不依赖手机。"""
 
 import asyncio
+import base64
 import sys
 import unittest
 
@@ -20,12 +21,13 @@ def run_fake_device():
     class Phone:
         serial = "fake"
         activity = "Home"
+        captures = 0
 
         def top_activity(self):
             return "com.demo", self.activity
 
         def get_screen_size(self):
-            return 200, 400
+            return 1080, 2420
 
         def dump_ui_hierarchy(self, compressed):
             assert not compressed
@@ -34,10 +36,12 @@ def run_fake_device():
             return (f'<hierarchy>{buttons}<node bounds="[0,100][200,400]">'
                     '<node password="true" text="secret" bounds="[0,100][50,200]"/>'
                     '<node text="label" checked="true" bounds="[0,200][100,400]"/>'
-                    '</node></hierarchy>')
+                    '</node><node content-desc="护眼选项" resource-id="demo:id/EyeCare" '
+                    'bounds="[0,500][400,600]"/></hierarchy>')
 
         def screenshot(self):
-            return np.zeros((400, 200, 3), dtype=np.uint8)
+            self.captures += 1
+            return np.full((2420, 1080, 3), (5, 110, self.captures), dtype=np.uint8)
 
         def slide(self, *, direction, **kwargs):
             assert direction.value == "left"
@@ -76,6 +80,25 @@ class DeviceProtocolTest(unittest.TestCase):
     def test_stdio(self):
         asyncio.run(self.exercise())
 
+    async def check_screenshots(self, client, obs):
+        import cv2
+        import numpy as np
+
+        for options, mime, shape in [({}, "image/jpeg", (1440, 643)),
+                                     ({"full_size": True}, "image/png", (2420, 1080))]:
+            image = (await client.call_tool("get_screenshot", {**obs, **options})).content[0]
+            self.assertEqual(image.type, "image")
+            self.assertEqual(image.mimeType, mime)
+            raw = np.frombuffer(base64.b64decode(image.data), np.uint8)
+            frame = cv2.imdecode(raw, cv2.IMREAD_COLOR)
+            self.assertEqual(frame.shape[:2], shape)
+            if options:
+                # 若重新抓取，最后一个通道将变为 2。
+                self.assertEqual(frame[0, 0].tolist(), [5, 110, 1])
+                self.assertFalse(frame[100:200, :50].any())
+            else:
+                self.assertLessEqual(int(frame[90, 15].max()), 5)
+
     async def exercise(self):
         params = StdioServerParameters(command=sys.executable, args=[__file__])
         async with stdio_client(params) as streams, ClientSession(*streams) as client:
@@ -99,11 +122,21 @@ class DeviceProtocolTest(unittest.TestCase):
             item = (await call("find_elements", **obs, text="label", detail=True))["elements"][0]
             self.assertTrue(item["checked"])
             self.assertEqual((await call("find_elements", **obs, parent_id=item["parent_id"]))["total"], 2)
-            image = await client.call_tool("get_screenshot", obs)
-            self.assertEqual(image.content[0].type, "image")
+            self.assertEqual((await call("find_elements", **obs, keyword="secret"))["total"], 0)
+            miss = await call("find_elements", **obs, text_contains="护眼")
+            self.assertEqual(miss["total"], 0)
+            self.assertIn("get_screenshot", miss["hint"])
+            desc = await call("find_elements", **obs, keyword="护眼")
+            resource = await call("find_elements", **obs, keyword="eyecare")
+            self.assertEqual(desc["total"], 1)
+            self.assertEqual(desc["elements"], resource["elements"])
+            self.assertEqual((await call("find_elements", **obs, keyword="BTN40"))["total"], 1)
+            self.assertEqual((await call("find_elements", **obs, keyword="护眼", text="label"))["total"], 0)
+            await self.check_screenshots(client, obs)
             data = await call("click", **obs, element_id="e41")
             self.assertEqual(data["element"]["text"], "btn40")
-            self.assertEqual(data["click_point"], [125, 125])
+            self.assertEqual(data["click_point"], [23, 21])
+            self.assertTrue((await client.call_tool("get_screenshot", obs)).isError)
             self.assertEqual((data["before_activity"], data["after_activity"]), ("Home", "Detail"))
             stale = await client.call_tool("click", dict(obs, element_id="e1"))
             self.assertTrue(stale.isError)
