@@ -72,8 +72,18 @@ bvl/
 
 # Local agent and Skill directories
 /.agent/
-/.agents/
-/.claude/
+/.agents/*
+!/.agents/skills/
+/.agents/skills/*
+!/.agents/skills/generate-case/
+/.agents/skills/generate-case/*
+!/.agents/skills/generate-case/SKILL.md
+/.claude/*
+!/.claude/skills/
+/.claude/skills/*
+!/.claude/skills/generate-case/
+/.claude/skills/generate-case/*
+!/.claude/skills/generate-case/SKILL.md
 
 # Local scratch scripts
 /test.py

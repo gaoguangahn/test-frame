@@ -2,20 +2,13 @@
 
 用户的 Agent 负责理解描述、决定何时操作设备、整理证据和写代码。本地 MCP 只连接 ADB 和框架驱动，没有远端探索服务、模型密钥或独立推理循环。工具结果会进入用户所选 Agent 的上下文，使用测试设备并避免展示敏感信息。
 
-## 一次性准备
+## 克隆后首次使用
 
-在框架根目录执行 `uv sync --extra mcp`，确认 `adb devices` 能看到已授权的手机。普通框架环境无需安装此扩展。
+1. 确认本机有 uv，首次启动能访问依赖源。真机探索需要开启 USB 调试并授权电脑，可用 `adb devices` 确认。
+2. 用 Codex 或 Claude Code 打开包含 pyproject.toml 的框架根目录。Codex 需信任该项目，Claude Code 按提示确认启用项目 MCP。
+3. 在新对话中使用 Codex 的 `$generate-case` 或 Claude Code 的 `/generate-case`。两个项目入口共用[生成指引](../../skills/generate-case/SKILL.md)，无需复制文件。
 
-- Claude Code 可使用根目录的 `.mcp.json`，在工作区确认启用 exfw-device。
-- Codex 可在项目的 `.codex/config.toml` 合并下面的配置，信任该工作区后重新加载。命令的工作目录应为框架根目录。
-
-```toml
-[mcp_servers.exfw-device]
-command = "uv"
-args = ["run", "--no-sync", "python", "-m", "exfw.mcp"]
-```
-
-在工作区直接引用 [生成指引](../../skills/generate-case/SKILL.md) 即可。希望按名称调用时，将整个 `skills/generate-case` 目录复制到项目的 `.agents/skills/`（Codex）或 `.claude/skills/`（Claude Code）。更新时同步该目录。原有 mobile-case-script 属于另一条流程。
+项目已包含 .codex/config.toml 和 .mcp.json。客户端启动 exfw-device 时，uv 在项目 .venv 中自动准备框架和 MCP 依赖。无需手动启动服务或配置模型密钥。首次下载较慢导致客户端超时时，可在根目录执行 `uv sync --extra mcp --no-dev --inexact` 后重新加载项目。
 
 ## 首次试用
 

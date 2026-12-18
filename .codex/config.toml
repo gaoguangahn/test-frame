@@ -1,0 +1,5 @@
+[mcp_servers.exfw-device]
+command = "uv"
+args = ["run", "--no-dev", "--extra", "mcp", "python", "-m", "exfw.mcp"]
+# 首次运行可能需要下载 Python 与框架依赖。
+startup_timeout_sec = 180
