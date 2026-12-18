@@ -16,6 +16,12 @@ display/
 
 `self.device` 保持为 `AdbDriver`。模型额外提供 `self.display`、`self.display_logs`、`self.display_config`。显示模型不请求 AI 工厂，不初始化旧 AI 实现。
 
+## 进入显示设置
+
+默认调用 `self.display.open_display_settings()`，先通过 android.settings.DISPLAY_SETTINGS 直达。系统不支持或无法确认落点时，改从设置列表查找。要测试列表入口时传 `via_ui=True` 跳过直达。labels 指定备选标题，max_swipes 限制上滑次数。
+
+列表中只点击位置稳定且唯一的入口。跳转后结合前台设置包、Activity 和页面内容确认到达，通用 Activity 需要同时看到标题和亮度相关控件。无法确认时抛出 OperationError，调用方先检查实际页面，再决定如何恢复。设备断连直接上报。
+
 ## 接入用例
 
 在用例目录的 `conftest.py` 加载通用插件：

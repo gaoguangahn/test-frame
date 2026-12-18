@@ -34,10 +34,16 @@
 {"observation_id":"obs_1","action":"display.open_display_settings","args":{}}
 ```
 
-把 obs_1 换成当前编号。成功后使用 after 的新编号，可继续 find_elements。脚本调用 `self.display.open_display_settings()`，不用重写内部的启动、滚动和点击。回执描述整个封装的前后状态，不代表内部每一次跳转。部分方法会改变设备状态，按需操作并恢复。交给 pytest 前先 disconnect_device，正式执行结束后如需进一步排查再重连。
+把 obs_1 换成当前编号。核对 after 的页面内容和 Activity，确认到达后用新编号继续 find_elements。仅在落点正确时复用脚本调用 `self.display.open_display_settings()`，不用重写内部的启动、滚动和点击。回执描述整个封装的前后状态，不代表内部每一次跳转。部分方法会改变设备状态，按需操作并恢复。交给 pytest 前先 disconnect_device，正式执行结束后如需进一步排查再重连。
 
 ## 编写与扩展
 
 - 从[框架入口](../../skills/generate-case/references/framework.md)选择模型，再阅读 [通用](../../src/exfw/models/generic/CASE_GUIDE.md)、[动态](../../src/exfw/models/dynamic/CASE_GUIDE.md) 或 [显示](../../src/exfw/models/display/CASE_GUIDE.md) 的规范和相关示例。新模型在自己的目录维护 CASE_GUIDE.md 与 examples/。
 - 仅当需要直接探索场景时，参考 [显示操作声明](../../src/exfw/models/display/actions.py) 增加模型的 actions.py。SCRIPT_OBJECT 是脚本访问路径，ACTIONS 只列显式开放的实例方法，bind(driver) 使用借来的当前驱动创建临时对象。不要在导入时连接设备或加载正式测试环境，避免打开需要跨调用管理的采集服务。
 - 操作应支持关键字参数，提供完整类型、默认值和说明。调用只返回操作依据与新观察，不转发方法返回值。仅开放单次完成、无需跨调用保存状态的操作。修改清单后重启 MCP。
+
+### 场景方法如何判定成功
+
+- 明确前置条件、预期页面或状态、可能的副作用。只为到达目标时可优先直达，测试指定入口时提供保留该路径的选项，或让调用方分步操作。
+- 由场景方法确认实际结果。导航核对页面特征，状态变更核对读回值。限定等待时间与查找次数。点击返回、命令发出或 Activity 变化本身都不足以确认成功。
+- 未达目标时抛出含实际落点或状态的异常。不要吞掉断连错误或自动重放可能已生效的操作。用模拟设备覆盖正常到达、误入、超时和可恢复路径。

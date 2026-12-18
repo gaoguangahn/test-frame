@@ -24,6 +24,8 @@ def run_fake_device():
         captures = 0
 
         def top_activity(self):
+            if self.activity.startswith("com.android.settings"):
+                return "com.android.settings", self.activity
             return "com.demo", self.activity
 
         def get_screen_size(self):
@@ -31,6 +33,12 @@ def run_fake_device():
 
         def dump_ui_hierarchy(self, compressed):
             assert not compressed
+            if self.activity == "com.android.settings.Settings":
+                return '<hierarchy><node text="显示和亮度" bounds="[0,20][200,80]"/></hierarchy>'
+            if self.activity.endswith("LargeScreenFeaturesActivity"):
+                return '<hierarchy><node text="折叠屏专区" bounds="[0,20][200,80]"/></hierarchy>'
+            if self.activity.endswith("DisplaySettingsActivity"):
+                return '<hierarchy><node text="亮度" bounds="[0,20][200,80]"/></hierarchy>'
             buttons = ''.join(f'<node clickable="true" text="btn{i}" bounds="[0,0][50,100]"/>'
                               for i in range(41))
             return (f'<hierarchy>{buttons}<node bounds="[0,100][200,400]">'
@@ -49,21 +57,29 @@ def run_fake_device():
 
         def start_pkg(self, package):
             assert package == "com.android.settings"
-            self.activity = "Settings"
+            self.activity = "com.android.settings.Settings"
+
+        def start_intent(self, action):
+            assert action == "android.settings.DISPLAY_SETTINGS"
+            self.activity = "com.android.settings.Settings$DisplaySettingsActivity"
+
+        def back(self):
+            assert self.activity.endswith("LargeScreenFeaturesActivity")
+            self.activity = "com.android.settings.Settings"
 
         def press(self, key):
             assert key == "home"
             self.activity = "Home"
 
         def find_element(self, *, text, timeout):
-            return {"显示和亮度": "display", "示例": "icon"}.get(text)
+            return {"示例": "icon"}.get(text)
 
-        def click(self, point=None, obj=None):
+        def click(self, point=None, obj=None, text=None):
             if obj == "icon":
                 self.activity = "App"
                 return
-            if obj == "display":
-                self.activity = "Display"
+            if text == "显示和亮度":
+                self.activity = "com.android.settings.Settings$LargeScreenFeaturesActivity"
                 return
             assert point == (25, 50)
             self.activity = "Detail"
@@ -150,13 +166,24 @@ class DeviceProtocolTest(unittest.TestCase):
                 self.assertTrue(bad.isError)
             slide = await call("call_action", **obs, action="dynamic.home_slide", args={"direction": "left"})
             self.assertEqual(slide["after_activity"], "NextHome")
-            view = await call("call_action", observation_id=slide["after"]["observation_id"],
+            # 模拟已发出点击却误入折叠屏专区。旧快照失效，可重新观察并回退后继续。
+            action = "display.open_display_settings"
+            old = {"observation_id": slide["after"]["observation_id"]}
+            wrong = await client.call_tool("call_action", dict(old, action=action, args={"via_ui": True}))
+            self.assertTrue(wrong.isError)
+            self.assertIn("LargeScreenFeaturesActivity", wrong.content[0].text)
+            self.assertTrue((await client.call_tool("back", old)).isError)
+            actual = await call("observe")
+            self.assertTrue(actual["activity"].endswith("LargeScreenFeaturesActivity"))
+            restored = await call("back", observation_id=actual["observation_id"])
+            view = await call("call_action", observation_id=restored["after"]["observation_id"],
                               action="display.open_display_settings")
             self.assertEqual(view["script_method"], "self.display.open_display_settings")
-            self.assertEqual(view["after"]["activity"], "Display")
+            display = "com.android.settings.Settings$DisplaySettingsActivity"
+            self.assertEqual(view["after"]["activity"], display)
             app = await call("call_action", observation_id=view["after"]["observation_id"],
                              action="dynamic.start_app", args={"app_name": "示例"})
-            self.assertEqual((app["before_activity"], app["after_activity"]), ("Display", "App"))
+            self.assertEqual((app["before_activity"], app["after_activity"]), (display, "App"))
             self.assertEqual(app["args"], {"app_name": "示例"})
             last = dict(observation_id=app["after"]["observation_id"], action="dynamic.home_search_slide")
             await call("disconnect_device")
