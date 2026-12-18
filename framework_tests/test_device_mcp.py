@@ -15,7 +15,7 @@ except ModuleNotFoundError as exc:
 
 def run_fake_device():
     import numpy as np
-    from exfw.mcp import server
+    from exfw.mcp import server, session
 
     class Phone:
         serial = "fake"
@@ -39,15 +39,36 @@ def run_fake_device():
         def screenshot(self):
             return np.zeros((400, 200, 3), dtype=np.uint8)
 
-        def click(self, point):
+        def slide(self, *, direction, **kwargs):
+            assert direction.value == "left"
+            self.activity = "NextHome"
+
+        def start_pkg(self, package):
+            assert package == "com.android.settings"
+            self.activity = "Settings"
+
+        def press(self, key):
+            assert key == "home"
+            self.activity = "Home"
+
+        def find_element(self, *, text, timeout):
+            return {"显示和亮度": "display", "示例": "icon"}.get(text)
+
+        def click(self, point=None, obj=None):
+            if obj == "icon":
+                self.activity = "App"
+                return
+            if obj == "display":
+                self.activity = "Display"
+                return
             assert point == (25, 50)
             self.activity = "Detail"
 
         def close(self):
             pass
 
-    server.adb.device_list = lambda: [Phone()]
-    server.AdbDriver.connect = lambda serial, prepare: Phone()
+    session.adb.device_list = lambda: [Phone()]
+    session.AdbDriver.connect = lambda serial, prepare: Phone()
     server.main()
 
 
@@ -65,6 +86,12 @@ class DeviceProtocolTest(unittest.TestCase):
                 self.assertFalse(result.isError, result.content[0].text if result.isError else "")
                 return result.structuredContent
 
+            actions = (await call("list_actions", model="dynamic"))["actions"]
+            methods = {item["action"]: item for item in actions}
+            launch = methods["dynamic.start_app"]
+            self.assertEqual(launch["script_method"], "self.device.start_app")
+            self.assertEqual(launch["parameters"]["required"], ["app_name"])
+            self.assertNotIn("display.open_display_settings", methods)
             first = await call("connect_device")
             self.assertEqual(len(first["controls"]), 40)
             obs = {"observation_id": first["observation_id"]}
@@ -80,6 +107,28 @@ class DeviceProtocolTest(unittest.TestCase):
             self.assertEqual((data["before_activity"], data["after_activity"]), ("Home", "Detail"))
             stale = await client.call_tool("click", dict(obs, element_id="e1"))
             self.assertTrue(stale.isError)
+            obs = {"observation_id": data["after"]["observation_id"]}
+            for action, args in [
+                ("dynamic.shell_cmd", {}), ("dynamic.start_app", {"typo": "a"}),
+                ("dynamic.home_slide", {"direction": "typo"}),
+                ("display.set_auto_brightness", {"enabled": "false"}),
+            ]:
+                bad = await client.call_tool("call_action", dict(obs, action=action, args=args))
+                self.assertTrue(bad.isError)
+            slide = await call("call_action", **obs, action="dynamic.home_slide", args={"direction": "left"})
+            self.assertEqual(slide["after_activity"], "NextHome")
+            view = await call("call_action", observation_id=slide["after"]["observation_id"],
+                              action="display.open_display_settings")
+            self.assertEqual(view["script_method"], "self.display.open_display_settings")
+            self.assertEqual(view["after"]["activity"], "Display")
+            app = await call("call_action", observation_id=view["after"]["observation_id"],
+                             action="dynamic.start_app", args={"app_name": "示例"})
+            self.assertEqual((app["before_activity"], app["after_activity"]), ("Display", "App"))
+            self.assertEqual(app["args"], {"app_name": "示例"})
+            last = dict(observation_id=app["after"]["observation_id"], action="dynamic.home_search_slide")
+            await call("disconnect_device")
+            await call("connect_device")
+            self.assertTrue((await client.call_tool("call_action", last)).isError)
             await call("disconnect_device")
 
 

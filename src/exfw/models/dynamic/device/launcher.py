@@ -13,6 +13,9 @@ class DynamicLauncherMixin:
     def start_app(self, app_name: str, max_pages: int = 6):
         """回到桌面首页，按图标文字或描述启动应用，最多查找 max_pages 页。"""
 
+        if not app_name.strip() or max_pages < 1:
+            raise ValueError("图标名称不能为空，查找页数必须为正")
+
         # 连续点击两次 home 键，确保进入桌面第一页
         self.press("home")
         time.sleep(0.5)

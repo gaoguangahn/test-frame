@@ -29,14 +29,14 @@ class DynamicScenarioMixin:
     def home_slide(
         self,
         *,
-        start=None,
-        end=None,
-        direction=None,
+        start: tuple[int, int] | None = None,
+        end: tuple[int, int] | None = None,
+        direction: Direction | None = None,
         steps: int = 10,
         times: int = 1,
         interval: float = 1.0,
     ):
-        """在桌面滑动，支持起止坐标或方向。"""
+        """在桌面按手指方向滑动，或提供像素起止点。间隔为秒，次数用 times。"""
         self._driver.slide(
             start=start,
             end=end,

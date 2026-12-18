@@ -25,6 +25,7 @@ dependencies = [
 [project.optional-dependencies]
 mcp = [
     "mcp>=1.12,<2",
+    "pydantic>=2.7,<3",
 ]
 
 [dependency-groups]
@@ -52,4 +53,3 @@ wheel-exclude = ["**/ai.ini", "**/agent_model.ini"]
 
 [tool.uv.sources]
 metric-parser = { path = "vendor/metric_parser-2.0.8-py3-none-any.whl" }
-

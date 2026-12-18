@@ -23,8 +23,9 @@ class DisplayScenarios:
                           end=(width // 2, int(height * 0.3)), interval=0)
 
     def open_display_settings(
-        self, *, labels=("显示和亮度", "显示", "Display & brightness", "Display"), max_swipes: int = 10
+        self, *, labels: tuple[str, ...] = ("显示和亮度", "显示", "Display & brightness", "Display"), max_swipes: int = 10
     ) -> None:
+        """启动系统设置并进入显示页面。labels 为备选标题，max_swipes 为查找时上滑次数上限。"""
         self._attempts(max_swipes)
         if not labels or isinstance(labels, str) or any(not isinstance(label, str) or not label for label in labels):
             raise InvalidArgumentError("labels must be a nonempty sequence of page names")
@@ -56,7 +57,7 @@ class DisplayScenarios:
             raise OperationError("invalid display UI hierarchy") from error
 
     def set_brightness_progress(self, progress: float, *, resource_id: str | None = None, inset: int = 10) -> None:
-        """通过 UI 点击亮度条，progress 为 0～1；inset 为滑轨两端内缩像素。"""
+        """点击亮度条并改变设备亮度。progress 为 0～1，inset 为滑轨两端内缩像素。"""
         if (isinstance(progress, bool) or not isinstance(progress, (int, float))
                 or not math.isfinite(progress) or not 0 <= progress <= 1):
             raise InvalidArgumentError("progress must be a finite number between 0 and 1")
@@ -102,10 +103,10 @@ class DisplayScenarios:
 
     def set_auto_brightness(
         self, enabled: bool, *, resource_id: str | None = None,
-        labels=("自动调节", "自动调节亮度", "自动亮度", "Automatic brightness", "Adaptive brightness"),
+        labels: tuple[str, ...] = ("自动调节", "自动调节亮度", "自动亮度", "Automatic brightness", "Adaptive brightness"),
         max_swipes: int = 5, timeout: float = 5,
     ) -> None:
-        """操作 UI 开关并确认 checked 状态；需先进入显示设置页面。"""
+        """更改自动亮度并确认开关状态。需先进入显示设置，修改会保留在设备上。"""
         self._attempts(max_swipes)
         if type(enabled) is not bool:
             raise InvalidArgumentError("enabled must be boolean")
