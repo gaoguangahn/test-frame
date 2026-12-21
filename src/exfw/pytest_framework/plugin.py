@@ -97,6 +97,11 @@ def pytest_configure(config: pytest.Config) -> None:
         named = "execution" in project_config
         output_root = (resolve_task_dir(project_root, project_config) if named
                        else resolve_project_path(project_root, "outputs"))
+        if config.pluginmanager.hasplugin("exfw.debug.plugin"):
+            # 调试重跑不占用正式任务名，也不覆盖上次失败现场。
+            output_root = (output_root.parent if named else output_root) / "debug_runs" / uuid4().hex
+            if rounds is not None:
+                rounds = 1
         output_dir = build_session_output_dir(output_root, testbed_name)
         device_specs = load_testbed_devices(project_config, testbed_name) if testbed_name is not None else ()
         # 收集用例不创建会话，否则正式执行会与本次空目录冲突。

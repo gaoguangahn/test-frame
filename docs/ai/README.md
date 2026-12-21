@@ -19,27 +19,53 @@
 ## 工具边界
 
 - 每个进程绑定一台手机。connect_device 和 observe 返回 observation_id、前台包名、Activity、屏幕像素尺寸、最多 40 个交互控件和部分页面文字。多台手机显式选择 serial。disconnect_device 释放连接，进程退出也会清理。
-- find_elements 在本轮可见节点中按属性、父节点或编号过滤。返回 total，默认每页 40 条，用 offset 翻页。detail=true 增加状态和层级。摘要中的组合文字不一定是可用定位，查看节点真实属性。keyword 在 text、description、resource_id 任一属性内忽略大小写查找，text_contains 仅查文本。滚动后用新编号重新查询。
+- find_apps 按包名片段查已安装包，图标名从桌面快照确认。
+- find_elements 在本轮可见节点中按属性、父节点或编号过滤。返回 total，默认每页 40 条，用 offset 翻页。detail=true 增加状态、层级和 locator_candidates，返回整轮可见树唯一的最短属性组合，可选一组作为点击 args。摘要中的组合文字不一定是可用定位，查看节点真实属性。keyword 在 text、description、resource_id 任一属性内忽略大小写查找，text_contains 仅查文本。滚动后用新编号重新查询。
 - get_screenshot 默认返回长边最多 1440 像素的 JPEG 预览。看不清细节时用 full_size=true 返回同一帧的全尺寸 PNG。保留驱动返回的图像分辨率，无法恢复采集端已压缩的细节。两种输出都在请求时编码，共用本轮已遮挡识别到的密码区域的画面，不重新向设备抓图。控件和截图依次采集，动画中可能有差异，必要时重新 observe。
-- click、long_click 支持 element_id 或 point。click_point 和 bounds 为 0 到 1000 的千分坐标，point_px 为实际像素。input_text 替换聚焦框内容。swipe 使用手指方向。导航有 home、back 和 open_multitask。start_pkg 和 stop_app 需要明确包名。
-- 动作后等待 1 秒，再返回 before_activity、after_activity 和新观察 after。旧 observation_id 随即失效。若返回 observation_error，先 observe 再决定是否重试。一次仅保留最近快照，无历史归档。
+- 设备和模型动作统一通过 call_action 调用。执行前检查编号和参数，发出动作后旧快照失效。默认等待 1 秒后返回 before_activity、after_activity 与新观察 after。遇到 observation_error 或动作结果不确定时先 observe，避免重复操作。
 
-## 按需复用模型封装
+## 从脚本需要的信息出发
 
-在连接手机前即可调用 `list_actions`，按 model 过滤。例如 `{"model":"display"}`。结果给出 action、script_method、说明和参数 JSON Schema。通用模型没有额外声明时仍可使用基础设备工具。查询不会操作手机。
+已知框架方法和日志格式足以实现的用例可直接编写。遇到未确认的 UI 路径、定位或状态时，先看适用的现场证据，缺失时在授权设备上核实。用户描述的业务名不一定等于控件文本。只运行必要的设备操作，正式试跑需要用户要求。
 
-仅在需要确认真实页面时连接设备。例如通过 call_action 进入显示设置：
+`list_actions(model="display")` 离线返回公共设备方法。省略 model 可查看全部。每项包含 action、script_method、说明和参数 Schema。下面是三次 call_action 的示意请求，实际使用时用当前 observation_id。
 
 ```json
-{"observation_id":"obs_1","action":"display.open_display_settings","args":{}}
+{"observation_id":"obs_1","action":"device.start_pkg","args":{"package_name":"com.android.settings"}}
 ```
 
-把 obs_1 换成当前编号。核对 after 的页面内容和 Activity，确认到达后用新编号继续 find_elements。仅在落点正确时复用脚本调用 `self.display.open_display_settings()`，不用重写内部的启动、滚动和点击。回执描述整个封装的前后状态，不代表内部每一次跳转。部分方法会改变设备状态，按需操作并恢复。交给 pytest 前先 disconnect_device，正式执行结束后如需进一步排查再重连。
+确认设置首页存在唯一的“显示和亮度”入口后点击。
+
+```json
+{"observation_id":"obs_2","action":"device.click","args":{"text":"显示和亮度"}}
+```
+
+确认 after 的实际页面。若 find_elements 查到唯一的“屏幕刷新率”导航入口，再按控件属性尝试点击。
+
+```json
+{"observation_id":"obs_3","action":"device.click","args":{"text":"屏幕刷新率"}}
+```
+
+脚本可复用 `self.device.start_pkg` 和两次 `self.device.click`。按真实界面补充等待、选项提取和断言。脚本直接使用框架，不能依赖 MCP。交接 pytest 前先断开设备。
+
+### 旧工具迁移
+
+原有独立动作工具已移除。MCP 名称和启动方式不变，更新后重启 MCP 并刷新工具列表。以下名称均放在 call_action 的 action 参数中。
+
+| 原工具 | 新方法 | 参数说明 |
+|---|---|---|
+| click、long_click | device.click、device.long_click | text、description、resourceId 可组合，需唯一匹配。也可单独传 element_id 或 point_1000 按坐标点击。duration 为长按秒数 |
+| input_text | device.replace_focused_text | text 替换聚焦框原文，回执 args 省略内容。新界面仍可能显示输入文本 |
+| swipe | device.slide 或 dynamic.swipe | direction 为手指方向，times 为次数，interval 为秒。动态脚本应用内滑动用后者 |
+| home、back、open_multitask | device.home、device.back、device.open_multitask | method 默认 key，也可传 swipe |
+| start_pkg、stop_app | device.start_pkg、device.stop_app | package_name 为已确认的包名 |
+
+查询用 resource_id，调用框架传 resourceId。按属性点击时复用 args 中的选择器。按临时编号或千分坐标点击、长按时，args.point 保留实际屏幕像素，script_args 提供回放参数（比例 point 及显式传入的 duration）。在 Python 中将 point 数组改为元组。
 
 ## 编写与扩展
 
 - 从[框架入口](../../skills/generate-case/references/framework.md)选择模型，再阅读 [通用](../../src/exfw/models/generic/CASE_GUIDE.md)、[动态](../../src/exfw/models/dynamic/CASE_GUIDE.md) 或 [显示](../../src/exfw/models/display/CASE_GUIDE.md) 的规范和相关示例。新模型在自己的目录维护 CASE_GUIDE.md 与 examples/。
-- 仅当需要直接探索场景时，参考 [显示操作声明](../../src/exfw/models/display/actions.py) 增加模型的 actions.py。SCRIPT_OBJECT 是脚本访问路径，ACTIONS 只列显式开放的实例方法，bind(driver) 使用借来的当前驱动创建临时对象。不要在导入时连接设备或加载正式测试环境，避免打开需要跨调用管理的采集服务。
+- 仅当需要直接探索场景时，参考 [动态模型操作声明](../../src/exfw/models/dynamic/actions.py) 增加模型的 actions.py。SCRIPT_OBJECT 是脚本访问路径，ACTIONS 只列显式开放的实例方法，bind(driver) 使用借来的当前驱动创建临时对象。不要在导入时连接设备或加载正式测试环境，避免打开需要跨调用管理的采集服务。
 - 操作应支持关键字参数，提供完整类型、默认值和说明。调用只返回操作依据与新观察，不转发方法返回值。仅开放单次完成、无需跨调用保存状态的操作。修改清单后重启 MCP。
 
 ### 场景方法如何判定成功
@@ -47,3 +73,7 @@
 - 明确前置条件、预期页面或状态、可能的副作用。只为到达目标时可优先直达，测试指定入口时提供保留该路径的选项，或让调用方分步操作。
 - 由场景方法确认实际结果。导航核对页面特征，状态变更核对读回值。限定等待时间与查找次数。点击返回、命令发出或 Activity 变化本身都不足以确认成功。
 - 未达目标时抛出含实际落点或状态的异常。不要吞掉断连错误或自动重放可能已生效的操作。用模拟设备覆盖正常到达、误入、超时和可恢复路径。
+
+## 调试已有用例
+
+Codex 用 `$debug-case`，Claude Code 用 `/debug-case`。例如“调试这个用例，若定位有误请修复并复跑，保留原断言”。只分析已有日志时明确说“只分析，不运行”。见[插件和失败现场](debug-case.md)。

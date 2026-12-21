@@ -20,10 +20,6 @@ class DynamicProcessingConfig:
     analysis_enabled: bool = True
     upload_enabled: bool = False
 
-    def __post_init__(self) -> None:
-        if self.upload_enabled and not self.analysis_enabled:
-            raise ValueError("启用动态模型上传时，必须同时启用解析。")
-
 
 @dataclass(frozen=True)
 class DynamicModelConfig:

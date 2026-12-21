@@ -54,6 +54,7 @@ htmlcov/
 
 # EXFW generated artifacts
 outputs/
+debug_runs/
 /results/
 output/
 artifacts/
@@ -78,12 +79,18 @@ bvl/
 !/.agents/skills/generate-case/
 /.agents/skills/generate-case/*
 !/.agents/skills/generate-case/SKILL.md
+!/.agents/skills/debug-case/
+/.agents/skills/debug-case/*
+!/.agents/skills/debug-case/SKILL.md
 /.claude/*
 !/.claude/skills/
 /.claude/skills/*
 !/.claude/skills/generate-case/
 /.claude/skills/generate-case/*
 !/.claude/skills/generate-case/SKILL.md
+!/.claude/skills/debug-case/
+/.claude/skills/debug-case/*
+!/.claude/skills/debug-case/SKILL.md
 
 # Local scratch scripts
 /test.py

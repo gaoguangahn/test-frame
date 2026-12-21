@@ -1,4 +1,4 @@
-"""从模型显式声明的方法生成调用清单。只绑定当前驱动，不运行 pytest 或解析 Python 代码。"""
+"""统一查询和调用显式开放的公共设备方法与模型场景方法。"""
 
 from dataclasses import dataclass
 from functools import cache
@@ -8,9 +8,10 @@ import json
 from pathlib import Path
 from typing import Any, Callable, get_type_hints
 
-from pydantic import BaseModel, ConfigDict, create_model
+from pydantic import create_model
 
 from exfw import models
+from .device_actions import ACTIONS as DEVICE_ACTIONS, ActionArgs, FocusedText
 
 
 @dataclass(frozen=True)
@@ -19,25 +20,27 @@ class Action:
     script_method: str
     bind: Callable
     method: Callable
-    params: type[BaseModel]
+    params: type[ActionArgs]
+    description: str | None = None
 
     def describe(self):
         return {
             "action": self.name,
             "script_method": self.script_method,
-            "description": getdoc(self.method),
+            "description": self.description or getdoc(self.method),
             "parameters": self.params.model_json_schema(),
         }
 
-    def prepare(self, args):
+    def prepare(self, args, snapshot):
         # 校验发生在设备动作之前。JSON 严格模式支持枚举和元组，不把字符串当布尔值。
         values = self.params.model_validate_json(json.dumps(args, allow_nan=False))
-        kwargs = dict(values)
+        kwargs, evidence = values.resolve(snapshot)
 
         def execute(driver):
-            self.method(self.bind(driver), **kwargs)
+            # 方法名来自注册表，绝不使用请求字符串在驱动上查找任意属性。
+            getattr(self.bind(driver), self.method.__name__)(**kwargs)
 
-        return execute
+        return execute, {} if isinstance(values, FocusedText) else kwargs, evidence
 
 
 def _parameters(method):
@@ -48,14 +51,17 @@ def _parameters(method):
             continue
         default = ... if param.default is param.empty else param.default
         fields[name] = (hints[name], default)
-    return create_model(method.__name__, __config__=ConfigDict(
-        extra="forbid", strict=True, allow_inf_nan=False), **fields)
+    return create_model(method.__name__, __base__=ActionArgs, **fields)
 
 
 @cache
 def catalog() -> dict[str, Action]:
-    """只从仓库模型目录发现 actions.py，工具入参不能指定导入路径或任意方法。"""
+    """公共方法直接复用会话驱动，模型声明按需绑定同一个驱动。"""
     actions = {}
+    for method, params, description in DEVICE_ACTIONS:
+        name = f"device.{method.__name__}"
+        actions[name] = Action(name, f"self.device.{method.__name__}", lambda driver: driver,
+                               method, params, description)
     for path in sorted(Path(models.__file__).parent.glob("*/actions.py")):
         model = path.parent.name
         module = import_module(f"exfw.models.{model}.actions")
@@ -67,6 +73,6 @@ def catalog() -> dict[str, Action]:
 
 
 def list_actions(model: str | None = None) -> dict[str, Any]:
-    """查询可复用的模型操作及脚本写法，无需连接手机。model 省略时列出全部。"""
+    """离线查询公共设备方法和指定模型方法，返回参数及脚本写法。省略 model 列出全部。"""
     return {"actions": [action.describe() for name, action in catalog().items()
-                        if model is None or name.split(".")[0] == model]}
+                        if model is None or name.split(".")[0] in ("device", model)]}

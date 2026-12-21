@@ -83,7 +83,10 @@ class DynamicCase(BaseTestCase):
 
         # 在 call 的报告钩子触发，早于任何 teardown，避免弹窗和页面被后处理改变。
         scene = {}
-        request.node._dynamic_capture_failure = lambda: scene.update(self._failure_scene())
+        def record_failure(captured=None):
+            scene.update(self._failure_scene() if captured is None else captured)
+
+        request.node._dynamic_capture_failure = record_failure
         try:
             yield
         finally:

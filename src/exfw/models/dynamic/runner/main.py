@@ -69,7 +69,8 @@ def main(argv: list[str] | None = None) -> int:
     try:
         store = TaskResultStore(runner_config, tasks, started_at)
         if runner_config.processing.upload_enabled:
-            store.data["report_task"] = new_task(runner_config.model, runner_config.report_name, started_at, runner_config.task_id)
+            store.data["report_task"] = new_task(runner_config.model, runner_config.report_name, started_at,
+                                                 runner_config.task_id, result_dir=runner_config.result_dir)
             store.save()
         runner_logger.info("开始执行 config=%s tasks=%s", runner_config.config_path, len(tasks))
         results = run_tasks(runner_config=runner_config, tasks=tasks, terminal=terminal, store=store)

@@ -139,13 +139,13 @@ def test_direct_pytest_can_enable_upload(tmp_path):
     assert (tmp_path / "server_called").read_text() == "10086"
 
 
-def test_disable_analysis_keeps_round_capture_and_rejects_upload(tmp_path):
+def test_disable_analysis_keeps_round_capture_with_optional_upload(tmp_path):
     make_project(tmp_path)
-    options(tmp_path, analysis=False, upload=True, name="invalid")
-    invalid = run_pytest(tmp_path)
-    assert invalid.returncode == 4
-    assert "必须同时启用解析" in invalid.stderr
-    assert not (tmp_path / "server_called").exists()
+    options(tmp_path, analysis=False, upload=True, name="capture-only", rounds=1)
+    result = run_pytest(tmp_path, "--task-id", "capture-only")
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert (tmp_path / "server_called").read_text() == "capture-only"
+    assert not (tmp_path / "results/capture-only/lab_a/parsed_results.json").exists()
 
     options(tmp_path, analysis=False, rounds=1)
     result = run_pytest(tmp_path, "--task-id", "offline")
@@ -241,3 +241,110 @@ def test_collection_does_not_reserve_output_or_upload(tmp_path):
     assert not (tmp_path / "results").exists()
     assert not (tmp_path / "server_called").exists()
     assert not (tmp_path / "round_started").exists()
+
+
+def test_opt_in_debug_stops_before_recovery_and_reuses_scene(tmp_path):
+    """通过真实 pytest 调度验证失败现场、清理顺序及重跑隔离。"""
+    import cv2
+    import numpy as np
+
+    make_project(tmp_path)
+    options(tmp_path, analysis=False, rounds=2)
+    (tmp_path / "test_case.py").write_text("""
+from pathlib import Path
+from types import SimpleNamespace
+import numpy as np
+import pytest
+from exfw.models.dynamic.base_case import DynamicCase
+
+class Phone:
+    serial = "SN_A"
+    def top_activity(self):
+        return "example.app", "ListActivity"
+    def get_screen_size(self):
+        return (10, 10)
+    def dump_ui_hierarchy(self, *, compressed):
+        assert not compressed
+        return '<hierarchy><node text="list"><node password="true" text="secret" content-desc="secret" bounds="[1,1][4,4]"/></node></hierarchy>'
+    def screenshot(self):
+        with Path("shots").open("a") as stream:
+            stream.write("s")
+        return np.full((10, 10, 3), 255, dtype=np.uint8)
+
+@pytest.fixture
+def devices():
+    yield {"main": Phone()}
+    Path("closed").write_text("yes")
+
+@pytest.fixture
+def dynamic_capture_service():
+    return SimpleNamespace(create_tracer=lambda **kw: None)
+
+@pytest.fixture
+def keyboard_factory():
+    return None
+
+class TestDebug(DynamicCase):
+    def test_first(self):
+        raise AssertionError("missing entry")
+
+    def test_next(self):
+        Path("next").touch()
+""", encoding="utf8")
+    for attempt in (1, 2):
+        result = run_pytest(tmp_path, "-p", "exfw.debug.plugin")
+        assert result.returncode == 1 and "missing entry" in result.stdout, result.stdout + result.stderr
+        assert (tmp_path / "closed").exists() and not (tmp_path / "next").exists()
+        assert (tmp_path / "shots").read_text() == "s" * attempt
+    sessions = list((tmp_path / "results/debug_runs").glob("*/lab_a/session_result.json"))
+    assert len(sessions) == 2
+    for path in sessions:
+        case, = json.loads(path.read_text(encoding="utf8"))["rounds"][0]["cases"]
+        assert case["failure"]["phase"] == "call"
+        folder = path.parent / case["artifacts"]["case_dir"] / "debug"
+        scene = json.loads((folder / "scene.json").read_text(encoding="utf8"))
+        assert scene["activity"] == "ListActivity"
+        xml = (folder / "hierarchy.xml").read_text(encoding="utf8")
+        assert "secret" not in xml and "list" in xml
+        shot = path.parent / case["extensions"]["dynamic_model"]["failure_scene"]["screenshot"]
+        assert shot == folder / "screenshot.png"
+        image = cv2.imdecode(np.fromfile(shot, dtype=np.uint8), cv2.IMREAD_COLOR)
+        assert image[1, 1].max() == 0 and image[5, 5].min() == 255
+
+
+def test_debug_setup_failure_does_not_hide_original_error(tmp_path):
+    make_project(tmp_path)
+    (tmp_path / "conftest.py").write_text('pytest_plugins = ["exfw.pytest_framework.plugin"]', encoding="utf8")
+    (tmp_path / "test_case.py").write_text("""
+import pytest
+
+class Phone:
+    def top_activity(self):
+        return "example.app", "ListActivity"
+    def dump_ui_hierarchy(self, *, compressed):
+        return '<hierarchy><node text="hello"/></hierarchy>'
+    def get_screen_size(self):
+        return (10, 10)
+    def screenshot(self):
+        raise OSError("no screenshot")
+
+@pytest.fixture
+def devices():
+    return {"main": Phone(), "secondary": Phone()}
+
+@pytest.fixture
+def broken(devices):
+    raise RuntimeError("setup failed here")
+
+def test_setup(broken):
+    pass
+""", encoding="utf8")
+    for args in ((), ("-p", "exfw.debug.plugin")):
+        result = run_pytest(tmp_path, *args)
+        assert result.returncode == 1 and "setup failed here" in result.stdout, result.stdout + result.stderr
+        scenes = list(tmp_path.rglob("scene.json"))
+        assert len(scenes) == (2 if args else 0), result.stdout + result.stderr
+        for path in scenes:
+            scene = json.loads(path.read_text(encoding="utf8"))
+            assert scene["errors"] == {"screenshot": "OSError"}
+            assert scene["phase"] == "setup" and scene["hierarchy"] == "hierarchy.xml"

@@ -11,7 +11,7 @@ from ..action_stats import record_action
 class DynamicLauncherMixin:
     @record_action
     def start_app(self, app_name: str, max_pages: int = 6):
-        """回到桌面首页，按图标文字或描述启动应用，最多查找 max_pages 页。"""
+        """回到桌面首页，按图标文字或描述启动应用，最多查找 max_pages 页。app_name 取桌面图标的实际文字或描述，未知时在桌面用 find_elements 核实，勿填包名。"""
 
         if not app_name.strip() or max_pages < 1:
             raise ValueError("图标名称不能为空，查找页数必须为正")

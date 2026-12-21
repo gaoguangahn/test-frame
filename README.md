@@ -5,7 +5,8 @@ EXFW 基于 pytest。测试人员在项目配置中定义测试床，在 Python 
 | 要做什么 | 从哪里开始 |
 | --- | --- |
 | 在 Agent 中描述用例，按需连接手机生成脚本 | [本地 MCP 和生成指引](docs/ai/README.md) |
-| 写一条手机操作用例，调试或重复执行 | 本页「运行第一条设备用例」 |
+| 调试失败用例，保留截图和控件树，修改后复跑 | [Debug 插件与 Skill](docs/ai/debug-case.md) |
+| 写一条手机操作用例或重复执行 | 本页「运行第一条设备用例」 |
 | 测启动、滑动等性能，采集 Trace，生成 Excel | [动态模型使用指南](src/exfw/models/dynamic/README.md) |
 | 测显示亮度、环境光和温控，观察显示日志 | [显示模型使用指南](src/exfw/models/display/README.md) |
 
@@ -71,12 +72,22 @@ class TestHome(GenericCase):
 ```
 
 ```powershell
-# 调试一个测试方法，实时看步骤日志
+# 运行一个测试方法，实时看步骤日志
 uv run python -m pytest tests/generic/test_home.py::TestHome::test_return_home --testbed lab_a --log-cli-level=INFO
 
 # 运行整个目录；重复次数由 project.yaml 的 execution.rounds 控制
 uv run python -m pytest tests/generic --testbed lab_a
 ```
+
+## 调试失败用例
+
+显式加载调试插件后，框架在首个失败时停止后续用例，并尽量在清理前保存 Activity、截图和控件树。每次调试使用独立的输出目录。
+
+```powershell
+uv run python -m pytest -p exfw.debug.plugin tests/generic/test_home.py::TestHome::test_return_home --testbed lab_a
+```
+
+也可以在 Agent 中使用 `debug-case`，根据失败日志和保留的手机现场修复用例并复跑。见[调试说明](docs/ai/debug-case.md)。
 
 ## pytest 常用参数
 
@@ -91,6 +102,8 @@ uv run python -m pytest tests/generic --testbed lab_a
 输出位置、任务名和重复次数在 YAML 的 `execution.output_dir`、`execution.name`、`execution.rounds` 中配置。轮数省略时执行一遍，显式设为 `1` 也会启用轮次生命周期。
 
 默认终端使用短堆栈，传 `--tb=long` 可展开。详细异常链始终保存在 `session_result.json` 的 `longrepr` 中。以上述配置和 `lab_a` 为例，打开 `outputs/home-debug/lab_a/execution.log` 可查步骤和失败堆栈，`session_result.json` 会随执行更新。各用例产物位于 `round_001/<用例目录>/` 等轮次目录。每次运行使用新的任务名，框架会拒绝覆盖已有任务目录。
+
+动态模型的结果解析和上传可独立配置。关闭解析后仍可上传执行结果及采集文件清单。需要让报告端定位共享产物时，可配置 `execution.path_mapping`。见[报告上传说明](src/exfw/models/dynamic/upload/README.md)。
 
 ## 工程资料
 

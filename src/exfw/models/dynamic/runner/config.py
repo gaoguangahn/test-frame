@@ -12,6 +12,7 @@ from exfw.pytest_framework.core.config_loader import load_testbed_devices
 from ..dynamic_pytest.config import DynamicProcessingConfig, load_processing_config
 from exfw.pytest_framework.core.runtime import DeviceSpec
 from .batch import read_batch_builds
+from ..upload.paths import report_directory
 
 
 @dataclass(frozen=True)
@@ -29,6 +30,7 @@ class DynamicRunnerConfig:
     task_id: str = field(default_factory=lambda: uuid4().hex)
     model: str | None = None
     system_version: str | None = None
+    result_dir: str | None = None
 
 
 @dataclass(frozen=True)
@@ -87,6 +89,7 @@ def load_dynamic_runner_plan(
         raise ValueError("请将 runner.rounds 移至 execution.rounds。")
     rounds = execution_rounds(project_config)
     processing = load_processing_config(dynamic_model_config)
+    result_dir = report_directory(output_dir, project_config) if processing.upload_enabled else None
     main_devices = _load_main_devices(project_config)
     builds = read_batch_builds(main_devices)
     models = {model for model, _ in builds.values()}
@@ -104,6 +107,7 @@ def load_dynamic_runner_plan(
         processing=processing,
         generate_report=generate_report,
         report_name=output_dir.name,
+        result_dir=result_dir,
         model=model,
         system_version=version or None,
     )

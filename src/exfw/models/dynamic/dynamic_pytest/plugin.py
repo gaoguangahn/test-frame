@@ -7,6 +7,7 @@ import pytest
 
 from exfw.aw.device.errors import DeviceUnavailableError
 from exfw.models.dynamic.result import DynamicResultProcessor
+from exfw.models.dynamic.upload.paths import report_directory
 from exfw.pytest_framework.core.artifacts import build_case_id
 from exfw.pytest_framework.core.runtime import EXFW_RUN_CONFIG_KEY, EXFW_CURRENT_ROUND_KEY
 from exfw.pytest_framework.result.store import get_session_result_store
@@ -60,11 +61,13 @@ def pytest_configure(config: pytest.Config) -> None:
         task_id = run_config.task_id
 
         try:
+            task_dir = run_config.output_dir.parent if run_config.testbed_name else run_config.output_dir
             reporter = DynamicResultProcessor(
                 run_config.output_dir,
                 get_session_result_store(config),
                 analysis_enabled=processing.analysis_enabled,
                 upload_enabled=processing.upload_enabled,
+                result_dir=report_directory(task_dir, run_config.project_config) if processing.upload_enabled else None,
                 finish_task=config.getoption("--task-id") is None,
                 task_name=run_config.project_config.get("execution", {}).get("name"),
             )
@@ -142,7 +145,7 @@ def pytest_runtest_makereport(item: pytest.Item, call: pytest.CallInfo):
     capture = getattr(item, "_dynamic_capture_failure", None)
     if capture is not None:
         try:
-            capture()
+            capture(getattr(report, "exfw_debug_scene", None))
         except Exception as error:
             logging.getLogger(__name__).warning("采集失败现场异常：%s", error)
 

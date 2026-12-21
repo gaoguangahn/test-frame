@@ -10,10 +10,8 @@ def main():
     server = FastMCP("exfw-device")
     session = DeviceSession()
     for tool in (session.list_devices, session.connect_device, session.disconnect_device,
-                 list_actions, session.call_action,
-                 session.observe, session.find_elements, session.get_screenshot,
-                 session.click, session.long_click, session.input_text, session.swipe,
-                 session.start_pkg, session.stop_app, session.home, session.back, session.open_multitask):
+                 session.find_apps, list_actions, session.call_action,
+                 session.observe, session.find_elements, session.get_screenshot):
         server.add_tool(tool)
     try:
         server.run(transport="stdio")

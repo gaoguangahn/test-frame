@@ -12,6 +12,10 @@ class AppsCapability(AndroidCapability):
         """安装指定 APK。"""
         return self.connection.adb.device.install(apk_path)
 
+    def list_packages(self) -> list[str]:
+        """列出已安装包名，不推断桌面显示名称。"""
+        return self.device.app_list()
+
     def info(self, package_name: str):
         """查询指定应用信息，保持 ADB 后端的返回类型。"""
         return self.connection.adb.device.app_info(package_name)

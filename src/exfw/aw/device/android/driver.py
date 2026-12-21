@@ -208,6 +208,10 @@ class AdbDriver:
             duration=duration,
         )
 
+    def replace_focused_text(self, text: str) -> None:
+        """替换当前聚焦输入框中的文字。"""
+        self.ui.replace_focused_text(text)
+
     def set_text(self, text: str, obj: u2.UiObject | None = None):
         return self.ui.set_text(text, obj)
 

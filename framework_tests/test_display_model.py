@@ -5,7 +5,6 @@ import shlex
 import subprocess
 import sys
 from types import SimpleNamespace
-import xml.etree.ElementTree as ET
 
 import pytest
 
@@ -13,10 +12,9 @@ from exfw.aw.device.android.capabilities.honor_environment import HonorEnvironme
 from exfw.aw.device.android.capabilities.apps import AppsCapability
 from exfw.aw.device.android.profiles import AndroidProfile
 from exfw.aw.device.android.profiles.honor import HonorProfile
-from exfw.aw.device.errors import DeviceUnavailableError, InvalidArgumentError, OperationError, ShellCommandError
+from exfw.aw.device.errors import InvalidArgumentError, OperationError, ShellCommandError
 from exfw.models.display.analyse import parse_display_line
 from exfw.models.display.capture import DisplayLogs
-from exfw.models.display.device import DisplayScenarios
 from exfw.models.display.preset import DisplayConfig
 
 
@@ -264,100 +262,6 @@ def test_lcd_config_lookup_rejects_ambiguous_product_files():
         DisplayConfig(phone).find_lcd_config()
 
 
-def test_seekbar_requires_unique_target_and_uses_device_coordinates():
-    clicks = []
-    xml = '<hierarchy><node class="android.widget.SeekBar" resource-id="brightness" bounds="[100,200][900,300]"/><node class="android.widget.SeekBar" resource-id="other" bounds="[100,400][900,500]"/></hierarchy>'
-    device = SimpleNamespace(dump_ui_hierarchy=lambda **kwargs: xml, click=lambda **kwargs: clicks.append(kwargs))
-    scenarios = DisplayScenarios(device)
-    with pytest.raises(OperationError, match="found 2"):
-        scenarios.set_brightness_progress(0.5)
-    scenarios.set_brightness_progress(0.5, resource_id="brightness")
-    assert clicks == [{"point": (500, 250)}]
-
-
-def test_ui_auto_brightness_is_idempotent_and_verifies_new_state():
-    root = ET.fromstring('<hierarchy><node><node text="自动调节"/><node class="android.widget.Switch" checked="true" bounds="[800,100][900,200]"/></node></hierarchy>')
-    switch = root.find(".//node[@checked]")
-    clicks = []
-
-    def click(**kwargs):
-        clicks.append(kwargs)
-        switch.set("checked", "false")
-
-    device = SimpleNamespace(dump_ui_hierarchy=lambda **kwargs: ET.tostring(root, encoding="unicode"), click=click)
-    scenarios = DisplayScenarios(device)
-    scenarios.set_auto_brightness(True)
-    assert not clicks
-    scenarios.set_auto_brightness(False)
-    assert clicks == [{"point": (850, 150)}]
-
-
-@pytest.fixture
-def settings_phone(monkeypatch):
-    # 用虚拟时钟覆盖等待超时，不影响其他模块的 time。
-    ticks = iter(i / 4 for i in range(200))
-    monkeypatch.setattr("exfw.models.display.device.scenarios.time",
-                        SimpleNamespace(monotonic=lambda: next(ticks), sleep=lambda _: None))
-    phone = SimpleNamespace(actions=[], activity="Settings", get_screen_size=lambda: (1080, 2400))
-    phone.top_activity = lambda: ("com.android.settings", phone.activity)
-    phone.start_pkg = lambda package: phone.actions.append(package)
-    phone.slide = lambda **kwargs: phone.actions.append("swipe")
-    phone.dump_ui_hierarchy = lambda **kwargs: '<hierarchy><node text="设置"/></hierarchy>'
-    return phone
-
-
-def test_display_intent_waits_for_page_without_clicking(settings_phone):
-    phone = settings_phone
-    phone.start_intent = phone.actions.append
-    phone.activity = "com.android.settings.Settings$DisplaySettingsActivity"
-    pages = iter(['<hierarchy/>', '<hierarchy><node text="亮度"/></hierarchy>'])
-    phone.dump_ui_hierarchy = lambda **kwargs: next(pages)
-    DisplayScenarios(phone).open_display_settings()
-    assert phone.actions == ["android.settings.DISPLAY_SETTINGS"]
-
-
-@pytest.mark.parametrize("unsupported", [True, False])
-def test_display_falls_back_to_stable_list_entry(settings_phone, unsupported):
-    phone = settings_phone
-
-    def start(action):
-        if unsupported:
-            raise ShellCommandError("no activity found")
-
-    def dump(**kwargs):
-        if phone.actions == ["com.android.settings", "显示和亮度"]:
-            return '<hierarchy><node text="显示和亮度"/><node text="亮度"/></hierarchy>'
-        y = next(positions) if phone.actions else 5
-        return f'<hierarchy><node text="显示和亮度" bounds="[0,{y}][150,100]"/></hierarchy>'
-
-    def click(*, text):
-        assert next(positions, None) is None
-        phone.actions.append(text)
-
-    positions = iter([10, 25, 25])
-    phone.start_intent = start
-    phone.dump_ui_hierarchy = dump
-    phone.click = click
-    DisplayScenarios(phone).open_display_settings(max_swipes=0)
-    assert phone.actions == ["com.android.settings", "显示和亮度"]
-
-
-def test_display_does_not_retry_lost_connection(settings_phone):
-    def disconnected(action):
-        raise DeviceUnavailableError("offline")
-
-    settings_phone.start_intent = disconnected
-    with pytest.raises(DeviceUnavailableError, match="offline"):
-        DisplayScenarios(settings_phone).open_display_settings()
-    assert not settings_phone.actions
-
-
-def test_display_page_search_is_bounded_and_does_not_swipe_after_last_attempt(settings_phone):
-    with pytest.raises(OperationError, match="not found"):
-        DisplayScenarios(settings_phone).open_display_settings(via_ui=True, max_swipes=2)
-    assert settings_phone.actions == ["com.android.settings", "swipe", "swipe"]
-
-
 def test_intent_quotes_values_and_checks_android_error_output():
     phone = RemotePhone()
     apps = AppsCapability(phone.connection)
@@ -396,7 +300,8 @@ class TestDisplay(DisplayCase):
     def test_failure(self):
         assert self.device.serial == "SN"
         assert "exfw.aw.ai" not in sys.modules
-        assert self.display.device is self.device
+        assert not hasattr(self, "display")
+        assert isinstance(self.display_logs, DisplayLogs)
         assert self.display_config.device is self.device
         raise RuntimeError("expected case failure")
 ''', encoding="utf-8")

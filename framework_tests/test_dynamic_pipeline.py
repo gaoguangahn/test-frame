@@ -237,5 +237,77 @@ def test_v3_device_upload_uses_final_outcome_and_scene(tmp_path, monkeypatch):
         "/devices/10/rounds/1/logs", "/devices/10/completion"]
     body = calls[2][1]
     assert body["status"] == "failed" and body["action_stats"]["click"] == 2
-    assert body["trace_result"][0]["scene"] == "打开会话" and "traces" not in body
+    assert body["trace_result"][0]["scene"] == "打开会话" and body["traces"] == []
     assert calls[-1][1]["case_passed"] == 0
+
+
+def test_report_path_mapping(tmp_path):
+    import pytest
+    from exfw.models.dynamic.upload.paths import report_directory
+
+    base = tmp_path / "outputs"
+    task = base / "BVL" / "任务"
+    project = {"execution": {"path_mapping": {"local": str(base), "remote": r"\\10.163.5.3\outputs"}}}
+    assert report_directory(task, project) == r"\\10.163.5.3\outputs\BVL\任务"
+    assert report_directory(task, {}) == str(task.resolve())
+    with pytest.raises(ValueError, match="path_mapping"):
+        report_directory(tmp_path / "outputs2" / "任务", project)
+
+
+def test_upload_without_analysis_and_parser_failure(tmp_path, monkeypatch):
+    from threading import Event
+    from exfw.pytest_framework.result.models import CaseResult
+
+    for enabled in (False, True):
+        folder = tmp_path / str(enabled)
+        folder.mkdir()
+        store = make_store(folder)
+        store.data.testbed = "lab_a"
+        client = DynamicResultProcessor(folder, store, analysis_enabled=enabled, upload_enabled=True,
+                                        result_dir=r"\\server\outputs\demo", finish_task=True)
+        store.update_extension("dynamic_model", {"local_run_id": client.local_run_id})
+        (folder / "main_device_info.json").write_text(json.dumps(dict(model="M", serial="SN", detail={})))
+        sent = Event()
+        calls = {}
+
+        def put(self, path, body):
+            calls[path] = body
+            if "/cases/" in path:
+                sent.set()
+            return {"id": 1, "report_id": 10}
+
+        monkeypatch.setattr("exfw.models.dynamic.upload.service.ReportClient.put", put)
+        client.start_upload("demo")
+        if enabled:
+            def fail(*args):
+                raise ValueError("解析库异常")
+            client._analysis.parse = fail
+        ctx = dict(round=1, case="test_camera", case_id="test_camera__abcd", nodeid="test_camera")
+        store.update_case_extension(1, ctx["case_id"], ctx["nodeid"], "dynamic_model", {
+            "traces": [dict(name="a.pftrace", description="相机启动", available=True)],
+            "logs": [dict(name="io_stat", path="logs/io_start.txt", status="completed", stage="start")],
+        })
+        client.submit_case_result(ctx, log_path=None, trace_path=None, capture_status={"status": "completed"})
+        assert not sent.is_set()
+        store.set_case(1, CaseResult(nodeid="test_camera", case_name="test_camera", case_id=ctx["case_id"],
+                                    outcome="failed", failure={"message": "控件不存在"}))
+        client.case_finished(1, ctx["case_id"])
+        assert sent.wait(5)
+        client.submit_case_result(dict(round=1, case="__round_logs__"), log_path=None, trace_path=None,
+                                  capture_status={"status": "completed", "items": [
+                                      dict(name="adb", path="round_001/logs/adb.log", status="completed")]})
+        client.shutdown()
+        store.finish(1)
+        result = client.upload_session("demo")
+        assert result["status"] == ("partial" if enabled else "completed")
+        assert calls["/tasks/demo"]["result_dir"] == r"\\server\outputs\demo"
+        assert calls["/tasks/demo/devices/SN"]["testbed"] == "lab_a"
+        assert calls["/tasks/demo/devices/SN"]["analysis_enabled"] == enabled
+        assert calls["/devices/1/rounds/1/logs"]["logs"][0]["name"] == "adb.log"
+        body = calls["/devices/1/rounds/1/cases/test_camera"]
+        assert body["case_id"] == ctx["case_id"] and body["failure"]["message"] == "控件不存在"
+        assert body["analysis_status"] == ("failed" if enabled else "disabled")
+        assert body["trace_result"] == body["log_result"] == []
+        assert body["traces"][0]["scene"] == "相机启动"
+        assert body["logs"][0]["name"] == "io_start.txt"
+        assert (folder / "parsed_results.json").exists() == enabled

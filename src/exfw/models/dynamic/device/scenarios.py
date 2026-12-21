@@ -8,14 +8,14 @@ class DynamicScenarioMixin:
     def swipe(
         self,
         *,
-        start=None,
-        end=None,
-        direction=None,
+        start: tuple[int, int] | None = None,
+        end: tuple[int, int] | None = None,
+        direction: Direction | None = None,
         steps: int = 10,
         times: int = 1,
         interval: float = 1.0,
     ):
-        """在当前应用内滑动，支持起止坐标或方向。"""
+        """应用内按手指方向或起止坐标滑动。方向和 times 取自用例，未指定间隔时省略 interval（秒）。"""
         self._driver.slide(
             start=start,
             end=end,

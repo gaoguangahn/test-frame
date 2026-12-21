@@ -1,4 +1,5 @@
 """动态模型 v3 上传。按设备提交最终用例和轮次，整批结束后冻结报告。"""
+from pathlib import PureWindowsPath
 from datetime import datetime, timezone
 from urllib.parse import quote
 from uuid import uuid4
@@ -14,10 +15,31 @@ def timestamp(seconds):
     return datetime.fromtimestamp(seconds, timezone.utc).isoformat() if seconds is not None else None
 
 
-def new_task(model, name, started_at, task_id=None):
+def new_task(model, name, started_at, task_id=None, *, result_dir=None):
     if not model or not name:
         raise ValueError("报告任务需要设备型号和任务名")
-    return dict(id=task_id or uuid4().hex, model_code=model, task_name=name, started_at=timestamp(started_at))
+    return dict(id=task_id or uuid4().hex, model_code=model, task_name=name,
+                started_at=timestamp(started_at), result_dir=result_dir)
+
+
+def _log_files(entries):
+    """日志采集条目中的 name 是采集器名，path 的末段才是实际文件名。"""
+    return [dict(name=PureWindowsPath(item["path"]).name if item.get("path") else None,
+                 type=item.get("name"), stage=item.get("stage"),
+                 available=bool(item.get("path")) and item.get("status") == "completed")
+            for item in entries]
+
+
+def _results(rows, kind):
+    # 不修改 parsed_results.json 的原始对象或顺序，只移除上传副本的绝对路径。
+    result = []
+    for row in rows:
+        data = dict(row)
+        path = data.pop(kind + "_file", None)
+        if path and not data.get(kind + "_name"):
+            data[kind + "_name"] = PureWindowsPath(path).name
+        result.append(data)
+    return result
 
 
 class ReportClient:
@@ -44,7 +66,7 @@ class ReportClient:
     def finish(self, task_id, status, end):
         return self.put(f"/tasks/{task_id}/completion", dict(status=status, finished_at=timestamp(end)))["report_id"]
 
-    def register(self, task, info):
+    def register(self, task, info, *, testbed=None, analysis_enabled=True):
         if self.base:
             return
 
@@ -57,31 +79,40 @@ class ReportClient:
         path = f"/tasks/{task['id']}"
         self.put(path, task)
         device = self.put(path + "/devices/" + quote(serial, safe=""),
-                          dict(serial=serial, version_code=env.get("system_version"), environment=env))
+                          dict(serial=serial, version_code=env.get("system_version"), environment=env,
+                               testbed=testbed, analysis_enabled=analysis_enabled))
         self.base = f"/devices/{device['id']}"
 
-    def send(self, number, case, logs, traces, mark):
+    def send(self, number, case, logs, traces, mark, state):
         """上传线程串行调用。收尾仅补传未确认的请求，避免重复发送大包。"""
         key = (number, case.case_id if case else "__round_logs__")
         if key in self.sent:
             return
         target = f"{self.base}/rounds/{number}"
+        capture = state.get("capture", {})
+        body = dict(round=number, capture_status=capture.get("status", "unknown"),
+                    analysis_status=state.get("analysis", {}).get("status", "not_run"),
+                    log_result=_results(logs, "log"))
         if case is None:
-            self.put(target + "/logs", dict(round=number, log_result=logs))
+            body["logs"] = _log_files(capture.get("items", []))
+            self.put(target + "/logs", body)
         else:
             ext = case.extensions.get("dynamic_model", {})
-            body = dict(round=number, case_name=case.case_name, status=case.outcome,
-                        started_at=timestamp(case.started_at), finished_at=timestamp(case.stopped_at),
-                        action_stats=ext.get("action_stats"), trace_result=traces, log_result=logs)
+            body.update(case_name=case.case_name, case_id=case.case_id, status=case.outcome,
+                        failure=case.failure, started_at=timestamp(case.started_at),
+                        finished_at=timestamp(case.stopped_at), action_stats=ext.get("action_stats"),
+                        trace_result=_results(traces, "trace"), logs=_log_files(ext.get("logs", [])),
+                        traces=[dict(name=t["name"], scene=t.get("description") or "",
+                                     available=t.get("available", False)) for t in ext.get("traces", [])])
             self.put(target + "/cases/" + quote(case.case_name, safe=""), body)
         mark(*key)
         self.sent.add(key)
 
     def finish_device(self, session, parsed, mark):
-        if parsed.local_run_id != session.extensions["dynamic_model"]["local_run_id"]:
+        if parsed is not None and parsed.local_run_id != session.extensions["dynamic_model"]["local_run_id"]:
             raise ValueError("解析结果与会话不匹配")
         complete = session.exitstatus in (0, 1)
-        rounds = {r.round: r for r in parsed.rounds}
+        rounds = {r.round: r for r in parsed.rounds} if parsed is not None else {}
         for r in session.rounds:
             result = rounds.pop(r.round, None)
             samples = {c.case_id: c for c in result.cases} if result else {}
@@ -94,24 +125,27 @@ class ReportClient:
                     raise ValueError(f"第 {r.round} 轮存在重名用例 {case.case_name}")
                 names.add(case.case_name)
                 ext = case.extensions.get("dynamic_model", {})
-                if not sample or case.outcome == "pending" or ext.get("analysis", {}).get("status") in ("failed", "partial"):
+                if parsed is not None and (not sample or ext.get("analysis", {}).get("status") in ("failed", "partial")):
                     complete = False
                 if case.outcome == "pending":
                     raise ValueError("仍有用例未写入最终执行状态")
                 self.send(r.round, case, sample.log_results if sample else [],
-                          sample.trace_results if sample else [], mark)
+                          sample.trace_results if sample else [], mark, ext)
             if samples:
                 raise ValueError("存在无法关联的解析用例")
             analysis = r.extensions.get("dynamic_model", {}).get("analysis", {})
-            if not result or analysis.get("status") not in ("completed", "skipped"):
+            if parsed is not None and (not result or analysis.get("status") not in ("completed", "skipped")):
                 complete = False
-            self.send(r.round, None, result.round_logs if result else [], [], mark)
+            state = r.extensions.get("dynamic_model", {})
+            if parsed is None and not state.get("analysis"):
+                state = dict(state, analysis={"status": "disabled"})
+            self.send(r.round, None, result.round_logs if result else [], [], mark, state)
         if rounds:
             raise ValueError("存在无法关联的解析轮次")
         status = "completed" if complete else "partial"
         # 本地 Excel 按设备目录和解析落盘顺序读取，网络到达顺序可能不同。
         order = dict(testbed=session.testbed or "", rounds=[
-            dict(round=r.round, cases=[case.case_name for case in r.cases]) for r in parsed.rounds
+            dict(round=r.round, cases=[case.case_name for case in r.cases]) for r in (parsed.rounds if parsed is not None else session.rounds)
         ])
         self.put(self.base + "/completion", dict(status=status, duration_seconds=session.duration, result_order=order,
                                            case_total=session.summary["total"], case_passed=session.summary["passed"]))

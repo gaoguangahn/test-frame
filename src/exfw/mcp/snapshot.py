@@ -1,8 +1,21 @@
 """同一轮观察只采集一次。列表、详细查询和截图共用这一轮的数据。"""
 
+from collections import Counter
+from functools import cached_property
+from itertools import combinations
+
 import cv2
 
 from exfw.aw.observation import capture_screen, encode_screen_jpeg, read_tree, visible_bounds
+
+
+def _script_ratio(pixel: int, side: int) -> float:
+    """UIAutomator2 对比例坐标向下取整，确保同尺寸回放仍落在实际点击的像素内。"""
+    ratio = round(pixel / side, 6)
+    if int(ratio * side) == pixel and ratio < 1:
+        return ratio
+    # 保留小数时若落到前一个像素，改用目标像素中心，避免边界 1.0 被解释成 1px。
+    return round((pixel + 0.5) / side, 6)
 
 
 class Snapshot:
@@ -59,6 +72,29 @@ class Snapshot:
                     data[attr.replace("-", "_")] = node.get(attr) == "true"
         return data
 
+    @staticmethod
+    def _selectors(item):
+        # 从已脱敏的节点提取，直接使用框架点击参数名。
+        fields = [(arg, item[key]) for key, arg in (("resource_id", "resourceId"),
+                  ("description", "description"), ("text", "text")) if item.get(key, "").strip()]
+        for size in range(1, len(fields) + 1):
+            yield from combinations(fields, size)
+
+    @cached_property
+    def _selector_counts(self):
+        # 在整轮可见树中统计，不能只看关键词过滤后的当前页。
+        return Counter(selector for key in self.nodes for selector in self._selectors(self.element(key)))
+
+    def locators(self, item):
+        """优先返回唯一的单属性，单属性都重复时再考虑最短组合。"""
+        result = []
+        for selector in self._selectors(item):
+            if result and len(selector) > len(result[0]):
+                break
+            if self._selector_counts[selector] == 1:
+                result.append(dict(selector))
+        return result
+
     def search(self, filters, contains, detail, offset, limit, keyword=None):
         matches = []
         term = keyword.strip().casefold() if keyword else ""
@@ -85,7 +121,7 @@ class Snapshot:
 
     def target(self, element_id, point):
         if (element_id is None) == (point is None):
-            raise ValueError("element_id 和 point 必须且只能提供一个")
+            raise ValueError("请提供唯一定位属性，或从 element_id 和 point_1000 中选择一个")
         evidence = {}
         if element_id is not None:
             evidence["element"] = self.element(element_id, True)
@@ -93,7 +129,8 @@ class Snapshot:
             pixel = ((x1 + x2) // 2, (y1 + y2) // 2)
         else:
             if not all(0 <= v <= 1000 for v in point):
-                raise ValueError("point 两轴都应在 0 到 1000 之间")
+                raise ValueError("point_1000 两轴都应在 0 到 1000 之间")
             pixel = tuple(min(side - 1, round(v * side / 1000))
                           for v, side in zip(point, self.screen.size))
-        return pixel, {**evidence, "click_point": self.normalize(pixel), "point_px": pixel}
+        point = tuple(_script_ratio(px, side) for px, side in zip(pixel, self.screen.size))
+        return pixel, {**evidence, "script_args": {"point": point}}

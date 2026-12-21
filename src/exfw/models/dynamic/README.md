@@ -116,7 +116,7 @@ execution 位于 YAML 顶层，其余字段位于 `test_models.dynamic_model` �
 | `execution.rounds` | 轮数。正式测试可显式设为 `1` 或更多，以启用轮次级采集。省略时执行一遍，只进行用例级采集。 |
 | `runner.generate_report` | 是否自动生成 Excel，默认 `true`。 |
 | `analysis.enabled` | 是否解析，默认 `true`。 |
-| `upload.enabled` | 是否上传，默认 `false`。设为 `true` 时要求同时开启解析，并能访问结果服务。服务地址和上传时机见 [v3 上传说明](upload/README.md)。 |
+| `upload.enabled` | 是否上传，默认 `false`。与解析独立。关闭解析时仍上传执行状态、失败摘要、动作统计和采集文件清单。服务地址和上传时机见 [v3 上传说明](upload/README.md)。 |
 
 任务路径放在 YAML 顶层，由 pytest 与 runner 共用。runner 要求显式提供任务名。版本号作为目录名时请手动填写并加引号。
 

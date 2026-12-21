@@ -8,19 +8,14 @@
 display/
 ├── __init__.py              # 导出 DisplayCase
 ├── base_case.py             # 注入能力、管理用例结束时的清理
-├── device/scenarios.py      # 显示设置页面和控件操作
 ├── capture/logcat.py        # 复用 AW 采集器、增量读取和等待新样本
 ├── analyse/logs.py          # 显示亮度、算法环境光、显示模式解析
 └── preset/display_config.py # 显示 XML 参数读取、修改、恢复
 ```
 
-`self.device` 保持为 `AdbDriver`。模型额外提供 `self.display`、`self.display_logs`、`self.display_config`。显示模型不请求 AI 工厂，不初始化旧 AI 实现。
+`self.device` 保持为 `AdbDriver`。模型额外提供 `self.display_logs`、`self.display_config`。显示模型不请求 AI 工厂，不初始化旧 AI 实现。
 
-## 进入显示设置
-
-默认调用 `self.display.open_display_settings()`，先通过 android.settings.DISPLAY_SETTINGS 直达。系统不支持或无法确认落点时，改从设置列表查找。要测试列表入口时传 `via_ui=True` 跳过直达。labels 指定备选标题，max_swipes 限制上滑次数。
-
-列表中只点击位置稳定且唯一的入口。跳转后结合前台设置包、Activity 和页面内容确认到达，通用 Activity 需要同时看到标题和亮度相关控件。无法确认时抛出 OperationError，调用方先检查实际页面，再决定如何恢复。设备断连直接上报。
+页面操作直接调用 `self.device`，系统亮度和自动亮度读写使用 `self.device.display`。同一组用例共用的准备和恢复步骤放在用例文件的 `case_setup` 中。
 
 ## 接入用例
 
@@ -32,24 +27,11 @@ pytest_plugins = ["exfw.pytest_framework.plugin"]
 
 用例继承 `DisplayCase`，在项目中配置测试床并通过 `--testbed NAME` 选择。`main` 为主设备；仅配置一台设备时可以直接使用它。执行参数采用 YAML 顶层的 `execution`：配置 `name`、`output_dir`，需要重复执行时设置 `rounds`。每次运行使用尚未占用的任务名。
 
-```python
-from exfw.models.display import DisplayCase
-
-
-class TestDisplay(DisplayCase):
-    def test_brightness_control(self):
-        self.step("进入显示设置并关闭自动亮度")
-        self.display.open_display_settings()
-        self.display.set_auto_brightness(False)
-        self.display.set_brightness_progress(0.5)
-        assert self.device.get_auto_brightness() is False
-```
+参见[亮度示例](examples/brightness.py)，用 `ExitStack` 在修改前登记恢复操作，结束时先恢复亮度档位，再恢复自动亮度模式。
 
 ```powershell
 .\.venv\Scripts\python.exe -m pytest tests/display --testbed NAME
 ```
-
-`set_brightness_progress()` 的比例为 0～1，使用设备坐标点击 SeekBar。页面存在多个滑动条时，必须指定 `resource_id`。`inset` 为两端滑轨内缩的像素数，默认 10，可根据控件调整。UI 开关通过文本所在行寻找，或直接传 `resource_id`；只在状态需要改变时点击，并读回 `checked` 确认。
 
 ## 环境光模拟与生效观察
 
@@ -101,10 +83,12 @@ self.device.environment.set_mock_temperatures({29: 37000, 28: 37000, 22: 37000})
 
 `DisplayLogs` 继承 AW `ContinuousCollector`，用 `CmdRunner` 执行限定 SN 的 logcat 命令，日志保存到当前用例的 `display/display_logcat.log`。没有单独的采集线程或显示模型 pytest 插件。
 
+以下示例假设已在准备阶段登记恢复操作。`target` 是系统亮度档位，日志期望值 800 仅作示例，需按设备规格确定。
+
 ```python
 with self.display_logs.recording():
     mark = self.display_logs.mark()
-    self.display.set_brightness_progress(1)
+    self.device.display.set_brightness(target)
     sample = self.display_logs.wait_brightness(
         expected=800, tolerance=15, stable_for=2, timeout=20, since=mark,
     )

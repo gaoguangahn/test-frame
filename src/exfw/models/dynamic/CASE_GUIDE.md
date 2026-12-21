@@ -12,7 +12,7 @@
 
 ## 编写过程中确认
 
-需要真机时先查 list_actions(model="dynamic")。已知图标名且需从桌面启动时用 call_action 调用 dynamic.start_app，脚本写 self.device.start_app。它内部已经处理回首页、查找和翻页。测量这些中间动作本身时再分别处理。
+用 list_actions(model="dynamic") 查看可用方法。需要真机时通过 call_action 调用。应用内滑动优先用 dynamic.swipe，桌面和负一屏用对应场景方法。应用名不确定时先在桌面核实图标文字或描述。已知图标名且需从桌面启动时用 dynamic.start_app，脚本写 self.device.start_app。它内部已经处理回首页、查找和翻页。测量这些中间动作本身时再分别处理。
 
 逐项核对保留的点击是否引发 Activity 切换，包含进入和退出页面。缺少证据且允许探索时，观察该点击前后及页面稳定后的 Activity。记录可选遮挡的识别条件和关闭手段，区分用户要验证的业务弹窗。未确认切换时不要虚构 Trace 依据。
 
@@ -66,7 +66,18 @@
 
 逐个核对主流程中打开和退出页面的点击。例如“从相册选择”从主界面进入相册，应采一条 `AppClick`。若点击关闭后首次 Activity 仍是相册，结合后续可操作的控件及 Activity 判断切换是否延迟上报。能确认关闭导致退出时，Trace 包住关闭动作；同一次切换只归因一次。同一 Activity 内切换标签本身无需采 `AppClick`。
 
-通常一个被测动作采一条。普通点击、输入、验证和偶发遮挡处理放在采集块外。同一段连续滑动可以共用一条 Trace；遇到验证、导航、条件处理或跨越循环轮次时分别采集。
+**每个 Trace 只包含对应的被测动作和紧随其后的等待。** 前置准备、输入、页面验证、弹窗处理和无关点击均放在采集块外。连续同类滑动可共用一条，遇到导航、验证或循环换轮就分开。返回上一页的 back 不计作退出应用。
+
+例如提交搜索前后 Activity 相同，先在采集块外提交并确认结果页，再单独测量滑动。若提交引起 Activity 切换，则给提交和它的等待单独采 AppClick，断言仍在块外。
+
+```python
+self.device.click(text="搜索")
+time.sleep(2)
+assert self.page_waiter.wait_ui(judge_elements={"text": ["综合", "magic9"]})
+with self.tracer.collect(self.device.serial, "AppSwipe1", description="浏览搜索结果"):
+    self.device.swipe(direction=Direction.UP, times=3)
+    time.sleep(2)
+```
 
 Trace 名称由类型和序号组成，例如 `AppSwipe1`。在同一测试方法内，每种类型按实际采集顺序从 1 连续编号。进入和退出负一屏共用同一组 `Hiboard` 序号。循环内外接续编号，每次实际采集时递增。框架会另外添加用例名和外层运行轮次前缀。
 
@@ -75,3 +86,9 @@ Trace 名称由类型和序号组成，例如 `AppSwipe1`。在同一测试方�
 默认在业务步骤、验证和所有循环完成后收尾。如果还需返回桌面，用 `AppExitN` 采集返回动作。若流程末尾已有返回桌面的动作，复用该动作。在采集块外断言 `self.page_waiter.wait_activity(...)`，确认顶层 Activity 已切换到目标设备的系统桌面。用例明确要求停在其他页面时，按指定终态验证。
 
 桌面 Activity 使用目标项目约定或已确认的 Launcher 完整类名。示例使用荣耀设备的桌面类名。
+
+## 交付自查
+
+- 对照每个动作的业务目的检查方法、Trace 类型和等待。桌面图标启动即使探索时用了 click，脚本也应使用 `self.device.start_app(app_name=图标名)`，放在 AppLaunchN 内等待 3 秒，不计入 AppClick。除非用户明确测试图标点击本身。
+- 逐个核对打开和退出页面的点击与 Activity 变化。仅引起切换的业务点击采 AppClickN。逐个读回 collect 块，确认只有对应动作及等待，未夹带输入、断言或其他导航。核对编号、跨轮唯一性和普通动作后的 2 秒等待。
+- 检查偶发遮挡是否条件处理，返回桌面有 AppExitN，桌面断言在采集块外。按用户指定终态调整。

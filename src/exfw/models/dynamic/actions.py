@@ -6,6 +6,7 @@ from .device import DynamicDevice
 SCRIPT_OBJECT = "self.device"
 ACTIONS = (
     DynamicDevice.start_app,
+    DynamicDevice.swipe,
     DynamicDevice.home_slide,
     DynamicDevice.hiboard_slide,
     DynamicDevice.home_search_slide,

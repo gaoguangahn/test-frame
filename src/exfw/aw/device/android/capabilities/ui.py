@@ -162,6 +162,10 @@ class UiCapability(AndroidCapability):
                             description=description, descriptionMatches=descriptionMatches,
                             className=className)
 
+    def replace_focused_text(self, text: str) -> None:
+        """替换聚焦输入框的全部内容，不经过 shell，也不记录输入原文。"""
+        self.set_text(text, obj=self.device(focused=True))
+
     def set_text(self, text: str, obj: u2.UiObject | None = None):
         """输入文本, obj 为 None 时, 在聚焦控件输入或者adb输入"""
         if not isinstance(text, str):

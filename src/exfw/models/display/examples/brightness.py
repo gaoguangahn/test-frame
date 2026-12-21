@@ -1,24 +1,30 @@
-"""示例：使用显示模型调整滑轨，观察新亮度样本，并恢复系统设置。"""
+"""显示用例示例：通过 AW 调整系统亮度并观察新日志，结束后恢复原设置。"""
+
+from contextlib import ExitStack
+
+import pytest
 
 from exfw.models.display import DisplayCase
 
 
 class TestBrightness(DisplayCase):
-    def test_slider_logs(self):
-        auto = self.device.get_auto_brightness()
-        previous = self.device.get_brightness()
-        self.step("进入显示页面")
-        self.display.open_display_settings()
-        try:
-            self.display.set_auto_brightness(False)
-            self.step("将滑轨调至一半并等待新亮度样本稳定")
-            with self.display_logs.recording():
-                mark = self.display_logs.mark()
-                self.display.set_brightness_progress(0.5)
-                sample = self.display_logs.wait_brightness(since=mark, timeout=15)
-                self.test_logger.info("稳定后的亮度日志值 %s", sample.value)
-        finally:
-            try:
-                self.device.set_brightness(previous)
-            finally:
-                self.device.set_auto_brightness(auto)
+    @pytest.fixture
+    def case_setup(self, request, _inject_display_context):
+        display = self.device.display
+        with ExitStack() as cleanup:
+            cleanup.callback(display.set_auto_brightness, display.get_auto_brightness())
+            cleanup.callback(display.set_brightness, display.get_brightness())
+            display.set_auto_brightness(False)
+            yield request.param
+
+    @pytest.mark.parametrize("case_setup", [{"brightness": 128}], indirect=True)
+    def test_brightness_logs(self, case_setup):
+        """调整系统亮度后，确认设置值并等待显示日志出现稳定的新样本。"""
+        target = case_setup["brightness"]
+        self.step("设置系统亮度", target=target)
+        with self.display_logs.recording():
+            mark = self.display_logs.mark()
+            self.device.display.set_brightness(target)
+            assert self.device.display.get_brightness() == target
+            sample = self.display_logs.wait_brightness(since=mark, timeout=15)
+            self.test_logger.info("稳定后的亮度日志值 %s", sample.value)
