@@ -1,6 +1,5 @@
-"""限定单台 SN 的 ADB 命令、文件传输和运行资源准备。"""
+"""限定单台 SN 的 ADB 命令和文件传输。"""
 
-from pathlib import Path
 import shlex
 import subprocess
 import time
@@ -99,22 +98,6 @@ class AdbBackend:
 
     def pull(self, remote_path: str, local_path: str) -> None:
         self.device.sync.pull(remote_path, local_path, exist_ok=True)
-
-    def prepare_resources(self) -> None:
-        resources = Path(__file__).resolve().parents[1] / "resources"
-        device = self.device
-        for apk, package in (
-            ("app-uiautomator.apk", "com.github.uiautomator"),
-            ("app-uiautomator-test.apk", "com.github.uiautomator.test"),
-        ):
-            if device.app_info(package) is None:
-                device.install(resources / apk)
-                time.sleep(0.1)
-        agent = "/data/local/tmp/atx-agent"
-        device.sync.push(resources / "atx-agent", agent)
-        time.sleep(0.2)
-        device.shell(f"chmod 755 {agent}")
-        time.sleep(0.2)
 
 
 def wait_for_device_online(serial: str, timeout: float = 180, interval: int = 3) -> bool:

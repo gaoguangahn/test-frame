@@ -24,15 +24,14 @@ class DeviceSession:
         if device_type != DeviceType.ADB:
             raise ValueError(f"不支持的设备类型: {device_type}")
         if serial not in self._drivers:
-            # 测试会话显式保留原有资源、唤醒及服务准备流程。
             self._drivers[serial] = AdbDriver.connect(
-                serial=serial, model=model, logger=self.logger, prepare=True,
+                serial=serial, model=model, logger=self.logger,
             )
         self.logger.info("设备连接成功: %s / %s", name or serial, serial)
         return self._drivers[serial]
 
     def close(self) -> None:
-        """一台释放失败也继续释放其他设备；正常结束不深度清理手机服务。"""
+        """一台释放失败也继续释放其他设备。"""
         drivers, self._drivers = self._drivers, {}
         for serial, driver in drivers.items():
             try:

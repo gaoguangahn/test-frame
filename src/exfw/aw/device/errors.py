@@ -50,7 +50,7 @@ class AdbDisconnectedError(DeviceUnavailableError):
 
 
 class U2ServiceError(DeviceUnavailableError):
-    """U2/ATX服务异常（RPC报错、空指针、ATX进程被杀）"""
+    """UIAutomator 服务连接或恢复失败。"""
 
     default_code = "U2_SERVICE_ERROR"
 

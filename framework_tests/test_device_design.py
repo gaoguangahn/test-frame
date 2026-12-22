@@ -6,11 +6,13 @@ import subprocess
 import sys
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import Mock
 
 import pytest
 
 from exfw.aw.device import AdbDriver, Direction
-from exfw.aw.device.errors import DeviceUnavailableError, InvalidArgumentError, OperationError
+from exfw.aw.device.errors import DeviceUnavailableError, InvalidArgumentError, OperationError, U2ServiceError
+from exfw.aw.device.android.backends import uiautomator
 from exfw.aw.device.android.profiles import AndroidProfile
 from exfw.models.dynamic.action_stats import ActionStatsRecorder
 from exfw.models.dynamic.device import DynamicDevice
@@ -27,6 +29,9 @@ class Phone:
 
     def window_size(self):
         return self.size
+
+    def stop_uiautomator(self, wait=True):
+        pass
 
     def swipe(self, x1, y1, x2, y2, *, steps):
         self.actions.append(("slide", (x1, y1), (x2, y2), steps))
@@ -243,15 +248,82 @@ def test_reconnect_updates_handles_visible_to_dynamic_device(phone_driver, monke
     assert not phone.actions
 
 
-def test_single_device_connect_does_not_prepare_unless_requested(phone_driver, monkeypatch):
-    calls = []
-    monkeypatch.setattr("exfw.aw.device.android.connection.prepare_connection", lambda adb, logger: calls.append(adb.serial))
-    first = AdbDriver.connect("SN", model="MODEL")
-    assert calls == []
-    second = AdbDriver.connect("SN", model="MODEL", prepare=True)
-    assert calls == ["SN"]
-    first.close()
-    second.close()
+def test_single_device_connection_only_checks_adb_and_uiautomator(monkeypatch):
+    adb = Mock()
+    adb.get_state.return_value = "device"
+    phone = Mock()
+    phone.window_size.return_value = (1000, 2000)
+    monkeypatch.setattr("exfw.aw.device.android.backends.adb.adbutils.adb.device", lambda serial: adb)
+    monkeypatch.setattr(uiautomator.u2, "connect", lambda serial: phone)
+
+    driver = AdbDriver.connect("SN", model="MODEL")
+    driver.close()
+    driver.close()
+
+    assert [call[0] for call in adb.mock_calls] == ["get_state"]
+    phone.dump_hierarchy.assert_called_once_with(compressed=False)
+    phone.stop_uiautomator.assert_called_once_with(wait=False)
+
+
+@pytest.mark.parametrize("error_type", [
+    uiautomator.HTTPError,
+    uiautomator.LaunchUiAutomationError,
+    uiautomator.UiAutomationNotConnectedError,
+])
+def test_uiautomator_retries_after_slow_start_without_cleaning_processes(monkeypatch, error_type):
+    # 模拟首次调用超过原实现的总预算，第二次仍应有完整的连接机会。
+    clock = [0]
+    monkeypatch.setattr(uiautomator.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(uiautomator.time, "sleep", lambda seconds: None)
+    phone = Mock()
+    failure = Mock()
+    failure.dump_hierarchy.side_effect = error_type("first attempt")
+    adb = Mock()
+
+    def connect(serial):
+        if clock[0] == 0:
+            clock[0] = 31
+            return failure
+        return phone
+
+    monkeypatch.setattr(uiautomator.u2, "connect", connect)
+    backend = uiautomator.UiAutomatorBackend("SN", adb, Mock())
+    assert backend.device is phone
+    assert not adb.mock_calls
+    failure.stop_uiautomator.assert_called_once_with(wait=False)
+    phone.dump_hierarchy.assert_called_once_with(compressed=False)
+    backend.close()
+
+
+def test_uiautomator_cleans_only_matching_processes_after_registration_conflict(monkeypatch):
+    adb = Mock()
+    phone = Mock()
+    initial = "PID ARGS\n10 app_process / com.wetest.uia2.Main -p 9008\n11 app_process / com.example.Main"
+    adb.shell_checked.side_effect = [initial, initial, initial, "", "11 app_process / com.example.Main"]
+    connect = Mock(side_effect=[uiautomator.AccessibilityServiceAlreadyRegisteredError("already registered"), phone])
+    monkeypatch.setattr(uiautomator.u2, "connect", connect)
+    monkeypatch.setattr(uiautomator.time, "sleep", lambda seconds: None)
+
+    backend = uiautomator.UiAutomatorBackend("SN", adb, Mock())
+    assert backend.device is phone
+    assert connect.call_count == 2
+    assert [call.args[0] for call in adb.shell_checked.call_args_list] == [
+        "ps -A -o PID,ARGS", "ps -A -o PID,ARGS", "ps -A -o PID,ARGS",
+        "if [ -d /proc/10 ]; then kill -9 10; fi", "ps -A -o PID,ARGS",
+    ]
+    backend.close()
+
+
+def test_uiautomator_preserves_original_error_when_conflict_cleanup_fails(monkeypatch):
+    adb = Mock()
+    adb.shell_checked.side_effect = RuntimeError("permission denied")
+    conflict = uiautomator.AccessibilityServiceAlreadyRegisteredError("already registered")
+    monkeypatch.setattr(uiautomator.u2, "connect", Mock(side_effect=conflict))
+
+    with pytest.raises(U2ServiceError, match="already registered.*permission denied") as caught:
+        uiautomator.UiAutomatorBackend("SN", adb, Mock())
+
+    assert caught.value.__cause__ is conflict
 
 
 @pytest.mark.parametrize("state", ["offline", "unauthorized"])
@@ -290,7 +362,7 @@ def test_close_releases_owned_recording_and_is_idempotent(phone_driver, monkeypa
 
     monkeypatch.setattr("exfw.aw.device.android.capabilities.screen.subprocess.Popen", Recording)
     monkeypatch.setattr(driver.screen, "_interrupt", lambda process, timeout: setattr(process, "interrupted", process.interrupted + 1))
-    monkeypatch.setattr("exfw.aw.device.android.connection.cleanup_connection", lambda *args: pytest.fail("ordinary close must not clean phone services"))
+    monkeypatch.setattr(driver.connection.adb, "shell_checked", lambda *args: pytest.fail("ordinary close must not clean phone services"))
     recording = driver.start_snap(str(tmp_path / "screen.mp4"))
     assert recording in driver.screen._recordings
     driver.close()
@@ -317,7 +389,8 @@ def test_session_reuses_serial_and_releases_each_owned_driver(monkeypatch):
     opened, closed = [], []
 
     def connect(serial, **kwargs):
-        opened.append((serial, kwargs["prepare"]))
+        opened.append(serial)
+        assert set(kwargs) == {"model", "logger"}
         return SimpleNamespace(close=lambda: closed.append(serial))
 
     monkeypatch.setattr(AdbDriver, "connect", staticmethod(connect))
@@ -327,7 +400,7 @@ def test_session_reuses_serial_and_releases_each_owned_driver(monkeypatch):
     session.connect("B", name="assistant")
     session.close()
     session.close()
-    assert opened == [("A", True), ("B", True)]
+    assert opened == ["A", "B"]
     assert closed == ["A", "B"]
 
 
@@ -410,8 +483,7 @@ def test_runtime_resources_are_in_the_android_package(phone_driver):
     scrcpy = Path(driver.screen.scrcpy_path)
     assert scrcpy.is_file()
     assert scrcpy.parent.parent.parent.name == "android"
-    assert (scrcpy.parent.parent / "app-uiautomator.apk").is_file()
-    assert (scrcpy.parent.parent / "atx-agent").is_file()
+    assert (scrcpy.parent.parent / "honor" / "thermalTest").is_file()
 
 
 def test_dynamic_case_fixture_preserves_existing_calls_and_saves_per_case_statistics(tmp_path):

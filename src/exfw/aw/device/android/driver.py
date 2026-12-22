@@ -33,11 +33,10 @@ class AdbDriver:
         model: str | None = None,
         logger: Logger | None = None,
         *,
-        prepare: bool = False,
         profile: AndroidProfile | None = None,
     ):
         self.connection = AndroidConnection(
-            serial, model, logger, prepare=prepare, profile=profile
+            serial, model, logger, profile=profile
         )
         self.ui = UiCapability(self.connection)
         self.gestures = GesturesCapability(self.connection)
@@ -58,21 +57,20 @@ class AdbDriver:
         model: str | None = None,
         logger: Logger | None = None,
         *,
-        prepare: bool = False,
         profile: AndroidProfile | None = None,
     ) -> AdbDriver:
-        return cls(serial, model, logger, prepare=prepare, profile=profile)
+        return cls(serial, model, logger, profile=profile)
 
     def reconnect(self) -> None:
         self.connection.reconnect()
 
-    def close(self, *, hard_cleanup: bool = False) -> None:
+    def close(self) -> None:
         if self.connection.closed:
             return
         try:
             self.screen.close()
         finally:
-            self.connection.close(hard_cleanup=hard_cleanup)
+            self.connection.close()
 
     def __enter__(self) -> AdbDriver:
         self.connection.ensure_open()

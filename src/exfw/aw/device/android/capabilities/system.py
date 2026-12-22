@@ -7,7 +7,6 @@ import uiautomator2 as u2
 
 from ...errors import OperationError
 from ..backends.adb import wait_for_device_online
-from ..backends.uiautomator import wait_for_u2_ready
 from .base import AndroidCapability
 
 
@@ -189,44 +188,12 @@ class SystemCapability(AndroidCapability):
             if not ok:
                 raise RuntimeError(f"{self.serial} did not come online after reboot")
             time.sleep(2)
-
-            d_new = wait_for_u2_ready(self.serial, timeout=reboot_wait * 0.2)
-            self.connection.replace_ui_device(d_new)
-            return d_new
+            self.connection.reconnect()
+            return self.device
         except Exception as e:
             e.add_note(f"设备重启失败：{self.serial}")
             raise
 
     def reset_uiautomator_service(self):
-        """热重启手机端的 UIAutomator 服务，包含重试和可用性验证机制。"""
-        max_retries = 3
-        last_error = None
-
-        for i in range(max_retries):
-            try:
-                self.logger.info(
-                    f"尝试重启 UIAutomator 服务 (第 {i + 1}/{max_retries} 次)..."
-                )
-
-                # 1. 触发重启
-                if hasattr(self.device, "reset_uiautomator"):
-                    self.device.reset_uiautomator()
-                else:
-                    self.device.app_stop("com.github.uiautomator")
-
-                # 2. 缓冲等待：给 Android 系统一点时间注册无障碍服务
-                time.sleep(2.0)
-
-                # 3. 连通性验证：发送一个最简单的请求，确认服务真正可用
-                _ = self.device.window_size()
-
-                self.logger.info("UIAutomator 服务重启并验证成功！")
-
-                return
-
-            except Exception as e:
-                last_error = e
-                self.logger.warning(f"第 {i + 1} 次重启/验证失败: {e}")
-                time.sleep(2.0)
-
-        raise RuntimeError("UIAutomator 服务多次重启均失败") from last_error
+        """使用连接后端统一重置服务并验证 UI 请求。"""
+        self.connection.reset_uiautomator_service()

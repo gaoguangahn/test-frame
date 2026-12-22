@@ -116,7 +116,7 @@ def run_fake_device():
     # 跳过动作后的固定等待，保留真实的框架方法、快照和协议传输。
     session.time = SimpleNamespace(sleep=lambda _: None)
     session.adb.device_list = lambda: [Phone()]
-    session.AdbDriver.connect = lambda serial, prepare: Phone()
+    session.AdbDriver.connect = lambda serial: Phone()
     server.main()
 
 
@@ -325,7 +325,7 @@ class DeviceSessionTest(unittest.TestCase):
                 bridge.call_action(old_id, "device.home")
             phone.home.assert_called_once()
             bridge.disconnect_device()
-            connect.assert_called_once_with("fake", prepare=False)
+            connect.assert_called_once_with("fake")
             phone.close.assert_called_once()
 
     def test_focused_input(self):

@@ -11,8 +11,8 @@ aw/device/
     ├── driver.py              # 单设备入口，组合能力
     ├── connection.py          # 当前连接、重连、释放
     ├── backends/
-    │   ├── adb.py             # 命令、文件传输和资源准备
-    │   └── uiautomator.py     # 原生 UIAutomator 句柄
+    │   ├── adb.py             # 命令和文件传输
+    │   └── uiautomator.py     # UIAutomator 连接、恢复和释放
     ├── capabilities/
     │   ├── base.py            # 能力共用同一连接
     │   ├── ui.py              # 查找、点击、输入、控件树
@@ -29,7 +29,7 @@ aw/device/
     ├── profiles/
     │   ├── __init__.py        # Android 参数配置
     │   └── honor.py           # 荣耀设备配置
-    └── resources/             # 运行资源和 scrcpy
+    └── resources/             # 温控工具和 scrcpy
 ```
 
 `AdbDriver` 组合能力对象，不继承操作 Mixin。所有能力共享一个 `AndroidConnection`，重连更新该连接中的句柄和尺寸，各能力无需重新创建。新功能加入对应能力类；网络能力有实际需求时再添加 `capabilities/network.py`。
@@ -150,7 +150,11 @@ result = TemplateMatchCapability.locate(
 
 模板可以是路径、图片 bytes 或 ndarray。需要复用固定模板时，调用方可通过 `load_template()` 预先加载并按自身生命周期缓存。
 
-`connect()` 默认检查设备并建立句柄。`prepare=True` 显式安装运行资源、唤醒设备并准备服务，Pytest 会话目前选择这一流程。`close()` 停止本实例的录屏并释放句柄，不关闭 ADB server；需要深度清理服务时显式使用 `close(hard_cleanup=True)`。
+Pytest 和 MCP 共用 `AdbDriver.connect()`。连接检查 ADB 在线状态，由 uiautomator2 按需部署并启动服务，再用控件树请求检查 UI 链路。动态模型在会话准备中单独尝试亮屏和解除锁屏。MCP 和其他测试模型直接沿用设备当前状态。
+
+连接遇到服务启动失败、UIAutomation 掉线或 HTTP 异常时会再试一次。确认存在 UIAutomation 重复注册异常时，才在重试前清理当前设备上的匹配进程。清理失败会报告原始连接异常和清理失败原因。每次连接尝试由 uiautomator2 管理服务启动等待时间。
+
+`reconnect()` 重新建立当前设备的句柄，`reset_uiautomator_service()` 可显式清理并重启服务。`close()` 停止本实例的录屏和持有的 UIAutomator 进程，释放驱动句柄。
 
 默认使用荣耀配置以保持现有手机操作行为；其他设备可以通过 `profile=AndroidProfile(...)` 提供桌面包名和面板手势参数。厂商配置不会包含用例、Trace 或统计规则。
 

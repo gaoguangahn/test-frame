@@ -1,7 +1,8 @@
-"""采集本次主设备信息，写入后异步注册设备。"""
+"""准备动态模型设备，采集本次主设备信息并异步注册。"""
 from __future__ import annotations
 
 import json
+import logging
 from typing import Any
 
 import pytest
@@ -17,7 +18,7 @@ def dynamic_main_device_info(
     devices,
     pytestconfig,
 ) -> dict[str, Any]:
-    """获取动态模型 main 设备信息，并保存到本次任务目录。"""
+    """尝试唤醒测试床设备，保存 main 设备信息到本次任务目录。"""
 
     try:
         main_device: AdbDriver = devices["main"]
@@ -26,6 +27,16 @@ def dynamic_main_device_info(
             "动态模型用例需要名为 main 的主设备，但当前未找到。",
             pytrace=False,
         )
+
+    # 动态模型跑测前尝试唤醒设备，连接驱动本身保留当前亮灭屏状态。
+    logger = logging.getLogger("exfw.fixture.dynamic_device_preparation")
+    for name in devices:
+        try:
+            device = devices[name]
+            device.shell_cmd("input keyevent 224")
+            device.shell_cmd("wm dismiss-keyguard")
+        except Exception:
+            logger.warning("动态模型唤醒/解锁失败: %s", name, exc_info=True)
 
     main_spec = None
     for spec in device_specs:

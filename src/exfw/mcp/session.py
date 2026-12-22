@@ -31,7 +31,7 @@ class DeviceSession:
         if self.device and self.device.serial != serial:
             raise ValueError("请先 disconnect_device 再切换设备")
         if not self.device:
-            self.device = AdbDriver.connect(serial, prepare=False)
+            self.device = AdbDriver.connect(serial)
         return self.observe()
 
     def find_apps(self, keyword: str) -> dict[str, Any]:
