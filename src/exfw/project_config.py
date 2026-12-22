@@ -44,10 +44,15 @@ def resolve_task_dir(root: Path, config: dict) -> Path:
             or re.search(r'[<>:"/\\|?*\x00-\x1f]', name) or name.endswith(".")
             or PureWindowsPath(name).is_reserved()):
         raise ValueError("execution.name 必须是非空且合法的单级任务目录名。")
-    parent = execution.get("output_dir", "outputs")
+    return resolve_output_root(root, config) / name
+
+
+def resolve_output_root(root: Path, config: dict) -> Path:
+    """本地输出根目录，相对路径以项目配置文件所在目录为基准。"""
+    parent = config.get("execution", {}).get("output_dir", "outputs")
     if not isinstance(parent, str) or not parent.strip():
         raise ValueError("execution.output_dir 必须为非空路径。")
-    return resolve_project_path(root, parent) / name
+    return resolve_project_path(root, parent)
 
 
 def execution_rounds(config: dict) -> int | None:

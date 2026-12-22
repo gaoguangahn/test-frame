@@ -1,10 +1,8 @@
 execution:
   rounds: 1
   output_dir: outputs
-  # 可选，仅转换上传的任务目录。替换为实际的本机绝对路径和共享根目录。
-  # path_mapping:
-  #   local: 'D:\outputs'
-  #   remote: '\\10.163.5.3\outputs'
+  # 可选，填写报告端访问 output_dir 的共享路径。
+  # remote_output_dir: '\\10.163.5.3\outputs'
   name: 本地调试  # 每次测试前自行指定未使用的任务名
 
 test_models:

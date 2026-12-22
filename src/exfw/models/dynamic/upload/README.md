@@ -15,18 +15,20 @@ pytest 和 runner 均从 YAML 的 `test_models.dynamic_model` 读取 `upload.ena
 
 ## 任务目录
 
-在 project.yaml 的 execution 下可选配置 path_mapping（下面的路径仅为示例）。
+在 project.yaml 的 execution 下配置本地输出目录和可选的报告端目录。
 
 ~~~yaml
 execution:
-  output_dir: 'D:\outputs\BVL-AN00'
+  output_dir: outputs
   name: 启动测试
-  path_mapping:
-    local: 'D:\outputs'
-    remote: '\\10.163.5.3\outputs'
+  remote_output_dir: '\\10.163.5.3\outputs'
 ~~~
 
-本地仍写入 D:\outputs\BVL-AN00\启动测试，登记的 result_dir 为 \\10.163.5.3\outputs\BVL-AN00\启动测试。省略映射时登记本地绝对路径。上传时本地目录必须处于 local 下，多个测试床使用同一任务目录。测试机不探测共享目录，请确保读取端有权限。用例文件位于 result_dir/testbed/round_001/case_id/traces 或 logs，轮次文件位于 result_dir/testbed/round_001/logs。
+output_dir 支持绝对路径或相对于配置文件所在目录的路径，默认 outputs。配置文件位于 D:\project 时，本例写入 D:\project\outputs\启动测试。省略 remote_output_dir 时，result_dir 登记这个本地绝对路径。
+
+配置 remote_output_dir 后，本例登记 \\10.163.5.3\outputs\启动测试。共享目录直接对应 output_dir。若本地输出根目录包含型号子目录，共享路径也应指向对应子目录。调试回放保留 debug_runs/<uuid> 层级。测试机不探测共享目录，读取端需要访问权限。
+
+多个测试床共用任务目录，用例文件位于 result_dir/testbed/round_001/case_id/traces 或 logs，轮次文件位于 result_dir/testbed/round_001/logs。
 
 ## 排查
 

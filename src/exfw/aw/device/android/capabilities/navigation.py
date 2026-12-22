@@ -1,6 +1,8 @@
 import time
+from collections.abc import Callable
 
-from ...errors import InvalidArgumentError
+from ...errors import InvalidArgumentError, OperationError
+from ...types import Direction
 from ..connection import AndroidConnection
 from .base import AndroidCapability
 from .gestures import GesturesCapability
@@ -19,6 +21,31 @@ class NavigationCapability(AndroidCapability):
         super().__init__(connection)
         self.ui = ui
         self.gestures = gestures
+
+    def start_app(self, app_name: str, max_pages: int = 6, *, slide_page: Callable | None = None):
+        """按桌面图标的文字或描述启动应用。场景可传入需要计数的翻页方法。"""
+        if not isinstance(app_name, str) or not app_name.strip():
+            raise InvalidArgumentError("图标名称不能为空")
+        if type(max_pages) is not int or max_pages < 1:
+            raise InvalidArgumentError("查找页数必须为正整数")
+
+        for _ in range(2):
+            self.home()
+            time.sleep(0.5)
+
+        slide = self.gestures.slide if slide_page is None else slide_page
+        for page in range(1, max_pages + 1):
+            for selector in ({"text": app_name}, {"description": app_name}):
+                icon = self.ui.find_element(timeout=1, **selector)
+                if icon is not None:
+                    self.ui.click(obj=icon)
+                    return
+
+            if page < max_pages:
+                slide(direction=Direction.LEFT, steps=8)
+                time.sleep(0.5)
+
+        raise OperationError(f"{app_name} not found")
 
     def back(self, method: str = "key"):
         """返回，支持 "key" 和 "swipe" 两种方式"""

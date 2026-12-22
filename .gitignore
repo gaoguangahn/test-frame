@@ -82,6 +82,9 @@ bvl/
 !/.agents/skills/debug-case/
 /.agents/skills/debug-case/*
 !/.agents/skills/debug-case/SKILL.md
+!/.agents/skills/dreaming/
+/.agents/skills/dreaming/*
+!/.agents/skills/dreaming/SKILL.md
 /.claude/*
 !/.claude/skills/
 /.claude/skills/*
@@ -91,6 +94,15 @@ bvl/
 !/.claude/skills/debug-case/
 /.claude/skills/debug-case/*
 !/.claude/skills/debug-case/SKILL.md
+!/.claude/skills/dreaming/
+/.claude/skills/dreaming/*
+!/.claude/skills/dreaming/SKILL.md
+
+# Local AI authoring preferences
+/ai/knowledge/preferences.local.md
+
+# Legacy local notes may contain private test data
+/ai/candidates/
 
 # Local scratch scripts
 /test.py

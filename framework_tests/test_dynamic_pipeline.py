@@ -241,17 +241,23 @@ def test_v3_device_upload_uses_final_outcome_and_scene(tmp_path, monkeypatch):
     assert calls[-1][1]["case_passed"] == 0
 
 
-def test_report_path_mapping(tmp_path):
+def test_report_directory(tmp_path):
     import pytest
     from exfw.models.dynamic.upload.paths import report_directory
+    from exfw.project_config import resolve_task_dir
 
-    base = tmp_path / "outputs"
-    task = base / "BVL" / "任务"
-    project = {"execution": {"path_mapping": {"local": str(base), "remote": r"\\10.163.5.3\outputs"}}}
-    assert report_directory(task, project) == r"\\10.163.5.3\outputs\BVL\任务"
-    assert report_directory(task, {}) == str(task.resolve())
-    with pytest.raises(ValueError, match="path_mapping"):
-        report_directory(tmp_path / "outputs2" / "任务", project)
+    for output in ("outputs", str(tmp_path / "other" / "BVL")):
+        project = {"execution": {"output_dir": output, "name": "任务"}}
+        task = resolve_task_dir(tmp_path, project)
+        assert report_directory(task, project, tmp_path) == str(task.resolve())
+        project["execution"]["remote_output_dir"] = r"\\10.163.5.3\outputs"
+        assert report_directory(task, project, tmp_path) == r"\\10.163.5.3\outputs\任务"
+        debug = task.parent / "debug_runs" / "abc"
+        assert report_directory(debug, project, tmp_path) == r"\\10.163.5.3\outputs\debug_runs\abc"
+
+    project["execution"]["remote_output_dir"] = "relative"
+    with pytest.raises(ValueError, match="remote_output_dir"):
+        report_directory(task, project, tmp_path)
 
 
 def test_upload_without_analysis_and_parser_failure(tmp_path, monkeypatch):

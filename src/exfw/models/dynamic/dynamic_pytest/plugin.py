@@ -67,7 +67,10 @@ def pytest_configure(config: pytest.Config) -> None:
                 get_session_result_store(config),
                 analysis_enabled=processing.analysis_enabled,
                 upload_enabled=processing.upload_enabled,
-                result_dir=report_directory(task_dir, run_config.project_config) if processing.upload_enabled else None,
+                result_dir=(
+                    report_directory(task_dir, run_config.project_config, run_config.project_root)
+                    if processing.upload_enabled else None
+                ),
                 finish_task=config.getoption("--task-id") is None,
                 task_name=run_config.project_config.get("execution", {}).get("name"),
             )

@@ -1,4 +1,4 @@
-"""单设备会话。基础手势和模型操作共用连接、快照和动作回执。"""
+"""单设备会话。设备动作共用连接、快照和回执。"""
 
 import time
 from typing import Any
@@ -7,7 +7,6 @@ from adbutils import adb
 from mcp.server.fastmcp import Image
 
 from exfw.aw.device import AdbDriver
-from .actions import catalog
 from .snapshot import Snapshot
 
 
@@ -22,7 +21,7 @@ class DeviceSession:
         return [d.serial for d in adb.device_list()]
 
     def connect_device(self, serial: str | None = None) -> dict[str, Any]:
-        """连接并返回首轮观察。多台设备必须指定 serial，切换前先断开。首次操作前用 list_actions(model=目标模型) 确认动作名与参数。"""
+        """连接并返回首轮观察。多台设备必须指定 serial，切换前先断开。动作使用返回的 observation_id。"""
         devices = self.list_devices()
         if serial is None and len(devices) == 1:
             serial = devices[0]
@@ -77,7 +76,7 @@ class DeviceSession:
                       detail: bool = False, offset: int = 0, limit: int = 40,
                       keyword: str | None = None) -> dict[str, Any]:
         """查本轮全部可见节点。keyword 在文本、描述或资源 ID 中模糊匹配，忽略大小写。
-        text_contains 仅匹配文本。各条件取交集，detail=true 增加状态、层级和本轮唯一的 locator_candidates，可直接选一组作点击 args，bounds 为千分坐标。
+        text_contains 仅匹配文本。各条件取交集，detail=true 增加状态、层级和本轮唯一的 locator_candidates，可直接将一组属性传给 click，bounds 为千分坐标。
         未找到时结合 get_screenshot 判断，换页后使用新编号查询。
         """
         if offset < 0 or limit < 1:
@@ -91,29 +90,22 @@ class DeviceSession:
                 item["locator_candidates"] = snapshot.locators(item)
         return result
 
-    def call_action(self, observation_id: str, action: str,
-                    args: dict[str, Any] | None = None) -> dict[str, Any]:
-        """调用 list_actions 中的一个框架方法，如 device.click。用最新编号，args 填声明的参数。检查 after 再继续。写脚本时优先用 script_args，否则参考 args。"""
-        actions = catalog()
-        entry = actions.get(action)
-        if entry is None:
-            raise ValueError(
-                f"未知或未开放的操作，未执行。可用动作：{', '.join(sorted(actions))}。"
-                "用 list_actions 查询参数后再调用 call_action，当前观察仍可用。"
-            )
-        snapshot = self._current(observation_id)
-        execute, actual_args, evidence = entry.prepare(args or {}, snapshot)
+    def _execute(self, snapshot, action, args, evidence=None, *, redact=False):
+        # 动作名来自独立工具中的固定值，和工具调用参数无关。
+        execute = getattr(self.device, action)
         # 参数无效时保留快照，动作一旦发出就不得再次使用旧编号。
         before = snapshot.screen
         self.snapshot = None
         try:
-            execute(self.device)
+            execute(**args)
         except Exception as error:
             raise RuntimeError(f"动作结果不确定，请先 observe 再判断是否重试。{error}") from error
 
         time.sleep(1)
-        result = dict(action=action, script_method=entry.script_method, args=actual_args,
-                      before_activity=before.activity, before_package=before.package, **evidence)
+        result = dict(action=action, args={} if redact else args,
+                      before_activity=before.activity, before_package=before.package)
+        if evidence:
+            result.update(evidence)
         try:
             after = self.observe()
         except Exception as error:

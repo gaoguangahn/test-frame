@@ -1,6 +1,6 @@
 # 单设备操作
 
-`aw/device` 根据 SN 提供单台手机的连接和操作能力。测试床角色、连接集合和统一释放由模型或 Pytest 会话负责；动态模型另外提供图标启动、场景滑动和统计。
+`aw/device` 根据 SN 提供单台手机的连接和操作能力。测试床角色、连接集合和统一释放由模型或 Pytest 会话负责；动态模型在公共驱动上提供场景滑动和统计。
 
 ```text
 aw/device/
@@ -44,7 +44,7 @@ with AdbDriver.connect("YOUR_SN") as device:
     device.apps.stop_app("com.android.settings")
 ```
 
-驱动入口也提供 `click()`、`home()`、`stop_app(package_name)`、`screenshot()` 等常用操作。通用滑动只有 `slide()`，支持方向、起止坐标、steps、times 和 interval。设备层没有 `swipe()`、`_slide()`、图标启动或动态场景别名。
+驱动入口也提供 `click()`、`home()`、`stop_app(package_name)`、`screenshot()` 等常用操作。通用滑动只有 `slide()`，支持方向、起止坐标、steps、times 和 interval。`start_pkg(package_name)` 按包名启动。`start_app(app_name, max_pages=6)` 回到桌面首页，按图标实际文字或描述查找并启动。
 
 连续触摸使用 `(起点, 终点, 持续秒数)` 的列表。坐标为当前显示区域的像素坐标，相邻段必须连续，起终点相同表示保持按下并停留。整个列表只按下一次，结束或失败时抬起：
 
@@ -158,4 +158,4 @@ Pytest 和 MCP 共用 `AdbDriver.connect()`。连接检查 ADB 在线状态，�
 
 默认使用荣耀配置以保持现有手机操作行为；其他设备可以通过 `profile=AndroidProfile(...)` 提供桌面包名和面板手势参数。厂商配置不会包含用例、Trace 或统计规则。
 
-动态图标启动和不同滑动场景位于 `models/dynamic/device`。该模型不再引用旧 AI；`aw/ai` 的实现留待后续调整，不为它保留旧设备目录或入口。
+动态模型在 `models/dynamic/device` 包装公共的图标启动和滑动方法，保留场景统计。该模型不再引用旧 AI；`aw/ai` 的实现留待后续调整，不为它保留旧设备目录或入口。

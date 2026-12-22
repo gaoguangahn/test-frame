@@ -308,6 +308,10 @@ class AdbDriver:
     def open_notification(self, method: str = "key"):
         return self.navigation.open_notification(method)
 
+    def start_app(self, app_name: str, max_pages: int = 6):
+        """从桌面按已确认的图标文字或描述启动。"""
+        return self.navigation.start_app(app_name, max_pages)
+
     def start_pkg(self, package_name: str):
         return self.apps.start_pkg(package_name)
 

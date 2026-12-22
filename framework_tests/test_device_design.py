@@ -169,22 +169,31 @@ def test_failed_dynamic_action_is_not_counted(phone_driver):
     assert device.action_stats.snapshot() == {}
 
 
+def test_aw_can_launch_by_icon_without_a_model(phone_driver):
+    phone, driver = phone_driver
+    driver.start_app("Demo", max_pages=3)
+    assert [action[0] for action in phone.actions] == ["press", "press", "slide", "icon_click"]
+
+
 def test_icon_launch_keeps_internal_page_slide_count(phone_driver):
     phone, driver = phone_driver
     device = DynamicDevice(driver, ActionStatsRecorder())
-    device.start_app("Demo", max_pages=3)
+    device.start_app("Demo", max_pages=2)
     assert device.action_stats.snapshot() == {"home_slide": 1, "start_app": 1}
     assert [action[0] for action in phone.actions] == ["press", "press", "slide", "icon_click"]
     assert device.find_page_icons("launcher") == {"Demo": (50, 50)}
 
 
-def test_failed_icon_launch_preserves_successful_internal_slides(phone_driver):
+@pytest.mark.parametrize("max_pages", [1, 2, 4])
+def test_failed_icon_launch_preserves_successful_internal_slides(phone_driver, max_pages):
     phone, driver = phone_driver
     phone.missing_icon = True
     device = DynamicDevice(driver, ActionStatsRecorder())
     with pytest.raises(OperationError):
-        device.start_app("Demo", max_pages=2)
-    assert device.action_stats.snapshot() == {"home_slide": 2}
+        device.start_app("Demo", max_pages=max_pages)
+    assert phone.page == max_pages - 1
+    expected = {"home_slide": max_pages - 1} if max_pages > 1 else {}
+    assert device.action_stats.snapshot() == expected
 
 
 def test_same_driver_is_not_modified_and_case_statistics_are_isolated(phone_driver):
@@ -450,7 +459,7 @@ def test_capabilities_share_connection_and_raw_driver_has_no_scenario_aliases(ph
     assert driver.navigation.ui is driver.ui
     assert driver.navigation.gestures is driver.gestures
     assert not hasattr(driver.apps, "system")
-    for name in ["swipe", "_slide", "home_slide", "hiboard_slide", "home_search_slide", "start_app", "find_page_icons", "templates", "locate_template", "template_exists"]:
+    for name in ["swipe", "_slide", "home_slide", "hiboard_slide", "home_search_slide", "find_page_icons", "templates", "locate_template", "template_exists"]:
         assert not hasattr(driver, name)
     device = DynamicDevice(driver, ActionStatsRecorder())
     assert device.files is driver.files

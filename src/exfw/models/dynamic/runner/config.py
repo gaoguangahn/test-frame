@@ -89,7 +89,7 @@ def load_dynamic_runner_plan(
         raise ValueError("请将 runner.rounds 移至 execution.rounds。")
     rounds = execution_rounds(project_config)
     processing = load_processing_config(dynamic_model_config)
-    result_dir = report_directory(output_dir, project_config) if processing.upload_enabled else None
+    result_dir = report_directory(output_dir, project_config, project_root) if processing.upload_enabled else None
     main_devices = _load_main_devices(project_config)
     builds = read_batch_builds(main_devices)
     models = {model for model, _ in builds.values()}
