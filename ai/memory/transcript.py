@@ -96,43 +96,86 @@ def read_turn(host, hook):
 
 
 def codex(rows):
+    """优先读宿主完成事件，某个角色缺少事件时才用模型消息补齐。"""
     skills, parts, tools = set(), [], {}
+    roles = {"user": "用户", "assistant": "助手"}
+    event_roles = set()
+
+    def message(role, payload, fallback=False):
+        for block in blocks(payload):
+            if block.get("type") not in ("text", "Text", "input_text", "output_text"):
+                continue
+            text = (block.get("text") or "").strip()
+            if role == "user":
+                match = re.match(r"<skill>\s*<name>(generate-case|debug-case)</name>", text)
+                if match:
+                    skills.add(match[1])
+                if text.startswith(("<skill>", "<environment_context>", "<guardian_context_omission",
+                                    "<permissions instructions>", "# AGENTS.md instructions")):
+                    continue
+            if text:
+                if not fallback:
+                    event_roles.add(role)
+                parts.append((role if fallback else roles[role], text))
+
+    def command(cmd):
+        if isinstance(cmd, list):
+            cmd = " ".join(cmd)
+        for skill in SKILLS:
+            if (cmd.rstrip().endswith(f"# exfw:{skill}")
+                    and f"ai/skills/{skill}/SKILL.md" in cmd.replace("\\", "/")):
+                skills.add(skill)
+        return re.search(r"\bpytest\b", cmd)
+
+    def output(name, result):
+        if isinstance(result, dict):
+            result = result.get("content", [])
+        if isinstance(result, list):
+            for block in result:
+                if isinstance(block, dict) and block.get("type") == "text":
+                    parts.append((name, block.get("text")))
+        elif isinstance(result, str):
+            parts.append((name, result))
+
     for row in rows:
         p = row.get("payload") or {}
         kind = p.get("type")
         if row.get("type") == "event_msg":
-            if kind in ("user_message", "agent_message"):
-                parts.append(("用户" if kind == "user_message" else "助手", p.get("message")))
+            if kind in ("user_message", "agent_message") and p.get("message"):
+                role = "user" if kind == "user_message" else "assistant"
+                message(role, {"content": p["message"]})
+            elif kind == "item_completed":
+                item = p.get("item") or {}
+                tag = item.get("type")
+                if tag in ("UserMessage", "AgentMessage"):
+                    message("user" if tag == "UserMessage" else "assistant", item)
+                elif tag == "CommandExecution" and command(item.get("command") or ""):
+                    output("pytest", item.get("aggregated_output"))
+                elif tag == "McpToolCall" and item.get("server") in ("exfw-device", "exfw_device"):
+                    name = "exfw-device." + item.get("tool", "")
+                    parts.append((name, json.dumps(item.get("arguments"), ensure_ascii=False)))
+                    output(name, item.get("result"))
             continue
         if row.get("type") != "response_item":
             continue
-        if kind == "message" and p.get("role") == "user":
-            for block in blocks(p):
-                text = block.get("text", "")
-                match = re.match(r"\s*<skill>\s*<name>(generate-case|debug-case)</name>", text)
-                if match:
-                    skills.add(match[1])
+        if kind == "message" and p.get("role") in roles:
+            message(p["role"], p, fallback=True)
         elif kind == "function_call":
             name = p.get("name", "")
             args = p.get("arguments") or "{}"
             if name in ("exec_command", "shell_command", "shell"):
                 try:
-                    obj = json.loads(args)
+                    obj = json.loads(args) if isinstance(args, str) else args
                 except ValueError:
                     continue
-                cmd = str(obj.get("cmd") or obj.get("command"))
-                for skill in SKILLS:
-                    if (cmd.rstrip().endswith(f"# exfw:{skill}")
-                            and f"ai/skills/{skill}/SKILL.md" in cmd.replace("\\", "/")):
-                        skills.add(skill)
-                if re.search(r"\bpytest\b", cmd):
+                if command(obj.get("cmd") or obj.get("command") or ""):
                     tools[p.get("call_id")] = "pytest"
             elif "exfw-device" in name or "exfw_device" in name:
                 tools[p.get("call_id")] = name
-                parts.append((name, args))
+                parts.append((name, args if isinstance(args, str) else json.dumps(args, ensure_ascii=False)))
         elif kind == "function_call_output" and p.get("call_id") in tools:
-            parts.append((tools[p["call_id"]], p.get("output")))
-    return skills, parts
+            output(tools[p["call_id"]], p.get("output"))
+    return skills, [(roles.get(role, role), text) for role, text in parts if role not in event_roles]
 
 
 def claude(rows):
