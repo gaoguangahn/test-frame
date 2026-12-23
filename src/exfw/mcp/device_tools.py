@@ -5,7 +5,7 @@ from typing import Annotated, Any
 from pydantic import Field, StrictStr
 
 from exfw.aw.device import Direction
-from .session import DeviceSession
+from .manager import DeviceManager
 
 
 Axis = Annotated[int, Field(strict=True, ge=0, le=1000)]
@@ -39,8 +39,8 @@ def resolve_click(snapshot, *, text, resourceId, description, element_id, point_
 
 
 class DeviceTools:
-    def __init__(self, session: DeviceSession):
-        self.session = session
+    def __init__(self, manager: DeviceManager):
+        self.manager = manager
 
     def click(self, observation_id: str, *, text: StrictStr | None = None,
               resourceId: StrictStr | None = None, description: StrictStr | None = None,
@@ -67,12 +67,13 @@ class DeviceTools:
                            element_id, point_1000, duration=duration)
 
     def _click(self, action, observation_id, text, resource_id, description, element_id, point, **options):
-        snapshot = self.session._current(observation_id)
+        session = self.manager.for_observation(observation_id)
+        snapshot = session.snapshot
         args, evidence = resolve_click(snapshot, text=text, resourceId=resource_id, description=description,
                                        element_id=element_id, point_1000=point)
         if "script_args" in evidence:
             evidence["script_args"].update(options)
-        return self.session._execute(snapshot, action, {**args, **options}, evidence)
+        return session.execute(action, {**args, **options}, evidence)
 
     def slide(self, observation_id: str, *, direction: Direction | None = None,
               start_1000: Point1000 | None = None, end_1000: Point1000 | None = None,
@@ -81,50 +82,53 @@ class DeviceTools:
         连续滑动用 times 指定次数，interval 是两次之间的间隔（秒），steps 是单次手势步数。
         用户未指定间隔或速度时省略 interval 和 steps，使用默认值。
         """
-        snapshot = self.session._current(observation_id)
+        session = self.manager.for_observation(observation_id)
         args = {"times": times, "interval": interval, "steps": steps}
         if direction is not None and start_1000 is None and end_1000 is None:
-            return self.session._execute(snapshot, "slide", {"direction": direction, **args})
+            return session.execute("slide", {"direction": direction, **args})
         if direction is not None or start_1000 is None or end_1000 is None:
             raise ValueError("请单独提供 direction，或同时提供 start_1000 和 end_1000")
-        return self._move(snapshot, "slide", start_1000, end_1000, args)
+        return self._move(session, "slide", start_1000, end_1000, args)
 
     def drag(self, observation_id: str, *, start_1000: Point1000, end_1000: Point1000,
              duration: Duration) -> dict[str, Any]:
         """从起点拖动到终点，坐标为千分值，duration 单位秒。"""
-        return self._move(self.session._current(observation_id), "drag", start_1000, end_1000,
+        return self._move(self.manager.for_observation(observation_id), "drag", start_1000, end_1000,
                           {"duration": duration})
 
-    def _move(self, snapshot, action, start_1000, end_1000, args):
+    def _move(self, session, action, start_1000, end_1000, args):
+        snapshot = session.snapshot
         start, start_evidence = snapshot.target(None, start_1000)
         end, end_evidence = snapshot.target(None, end_1000)
         script_args = dict(args, start=start_evidence["script_args"]["point"],
                            end=end_evidence["script_args"]["point"])
-        return self.session._execute(snapshot, action, dict(args, start=start, end=end), {"script_args": script_args})
+        return session.execute(action, dict(args, start=start, end=end), {"script_args": script_args})
 
     def replace_focused_text(self, observation_id: str, *, text: StrictStr) -> dict[str, Any]:
         """替换当前聚焦输入框的全部内容。先确认焦点。回执的 args 省略输入内容。"""
-        snapshot = self.session._current(observation_id)
-        return self.session._execute(snapshot, "replace_focused_text", {"text": text}, redact=True)
+        session = self.manager.for_observation(observation_id)
+        return session.execute("replace_focused_text", {"text": text}, redact=True)
 
     def touch_path(self, observation_id: str, *, segments_1000: Annotated[list[Segment], Field(min_length=1)],
                    interval: Duration = 0.01) -> dict[str, Any]:
         """单指连续轨迹。每段为 [起点,终点,秒数]，千分坐标，相邻段首尾相接。同点停留，interval 为插值间隔秒数。"""
-        snapshot = self.session._current(observation_id)
+        session = self.manager.for_observation(observation_id)
+        snapshot = session.snapshot
         segments = []
         for start, end, seconds in segments_1000:
             a, b = snapshot.pixel(start), snapshot.pixel(end)
             if segments and segments[-1][1] != a:
                 raise ValueError("相邻轨迹的终点和起点必须相同")
             segments.append((a, b, seconds))
-        return self.session._execute(snapshot, "touch_path", dict(segments=segments, interval=interval))
+        return session.execute("touch_path", dict(segments=segments, interval=interval))
 
     def multi_touch(self, observation_id: str, *, paths_1000: tuple[FingerPath, FingerPath],
                     duration: Duration = 0.5) -> dict[str, Any]:
         """两指同步直线手势。每根手指提供一组 [起点,终点] 千分坐标，duration 单位秒。"""
-        snapshot = self.session._current(observation_id)
+        session = self.manager.for_observation(observation_id)
+        snapshot = session.snapshot
         paths = [(snapshot.pixel(a), snapshot.pixel(b)) for a, b in paths_1000]
-        return self.session._execute(snapshot, "multi_touch", dict(paths=paths, duration=duration))
+        return session.execute("multi_touch", dict(paths=paths, duration=duration))
 
     def pinch_in(self, observation_id: str, *, center_1000: Point1000 | None = None,
                  radius_1000: Radius | None = None, percent: Percent = 80,
@@ -139,7 +143,8 @@ class DeviceTools:
         return self._pinch("pinch_out", observation_id, center_1000, radius_1000, percent, duration)
 
     def _pinch(self, action, observation_id, center, radius, percent, duration):
-        snapshot = self.session._current(observation_id)
+        session = self.manager.for_observation(observation_id)
+        snapshot = session.snapshot
         width = snapshot.screen.size[0]
         args = dict(percent=percent, duration=duration)
         x = width // 2
@@ -152,16 +157,16 @@ class DeviceTools:
             args["radius"] = min((width - 1) // 2, max(1, round((width - 1) * radius / 1000)))
         if available < args.get("radius", 2):
             raise ValueError("缩放触点超出屏幕，请调整中心或半径")
-        return self.session._execute(snapshot, action, args)
+        return session.execute(action, args)
 
-    def unlock(self, observation_id: str | None = None) -> dict[str, Any]:
-        """唤醒屏幕并尝试解除非安全锁屏，不输入密码。息屏且观察失败时可省略编号。"""
-        if not self.session.device:
-            raise ValueError("请先 connect_device")
-        if observation_id is None and self.session.snapshot is None:
-            if self.session.device.screen_state() != "SLEEP":
-                raise ValueError("请先 observe 并使用最新 observation_id")
-            snapshot = None
+    def unlock(self, observation_id: str | None = None, serial: str | None = None) -> dict[str, Any]:
+        """唤醒并尝试解除非安全锁屏。息屏且无快照时可省略编号，多机此时必须指定 serial。"""
+        if observation_id is None:
+            session = self.manager.by_serial(serial)
+            if session.snapshot is not None or session.device.screen_state() != "SLEEP":
+                raise ValueError("请使用最新 observation_id，必要时先 observe")
         else:
-            snapshot = self.session._current(observation_id)
-        return self.session._execute(snapshot, "unlock", {})
+            session = self.manager.for_observation(observation_id)
+            if serial is not None and serial != session.device.serial:
+                raise ValueError("serial 与 observation_id 所属设备不一致")
+        return session.execute("unlock", {})

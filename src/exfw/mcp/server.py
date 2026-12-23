@@ -6,18 +6,18 @@ from mcp.server.fastmcp import FastMCP
 
 from .device_tools import DeviceTools
 from .registry import aw_tools
-from .session import DeviceSession
+from .manager import DeviceManager
 
 
 class DeviceMCP(FastMCP):
-    def __init__(self, session: DeviceSession):
+    def __init__(self, manager: DeviceManager):
         super().__init__("exfw-device")
-        actions = DeviceTools(session)
+        actions = DeviceTools(manager)
         self._parameters = {}
         for tool in (
-            session.list_devices, session.connect_device, session.disconnect_device,
-            session.find_apps, session.observe, session.find_elements, session.get_screenshot,
-            *aw_tools(session),
+            manager.list_devices, manager.connect_device, manager.disconnect_device,
+            manager.find_apps, manager.observe, manager.find_elements, manager.get_screenshot,
+            *aw_tools(manager),
             actions.click, actions.double_click, actions.long_click, actions.replace_focused_text,
             actions.slide, actions.drag, actions.touch_path, actions.multi_touch,
             actions.pinch_in, actions.pinch_out, actions.unlock,
@@ -35,9 +35,9 @@ class DeviceMCP(FastMCP):
 
 
 def main():
-    session = DeviceSession()
-    server = DeviceMCP(session)
+    manager = DeviceManager()
+    server = DeviceMCP(manager)
     try:
         server.run(transport="stdio")
     finally:
-        session.disconnect_device()
+        manager.disconnect_device(all_devices=True)

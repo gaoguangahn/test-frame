@@ -16,6 +16,30 @@
 | 采集、键盘 | [Trace](../../../../src/exfw/aw/trace)、[键盘](../../../../src/exfw/aw/keyboard) | 先检查模型插件、资源和注入对象。 |
 | 运行期 AI | [运行期 AI](../../../../src/exfw/aw/ai/README.md) | 仅用户明确需要在脚本运行中使用 AI 时考虑。与开发时的 MCP 探索相互独立。 |
 
+## 结构化控件查询
+
+- 唯一目标直接用 `self.device.click(text=...)` 等选择器。需要等待或实时对象时用 `find_element(..., timeout=...)`，未找到返回 `None`，多匹配默认操作首项。输入仍用实时对象。
+- 批量查同类控件用 `self.device.find_elements(resourceId="android:id/title")` 等带条件查询。UIAutomator 在设备端筛选，一次返回匹配项 `list[UiElement]`，未找到返回空列表。不等待、不拉取 XML，结果没有父子关系。尽量缩小匹配范围。
+- 需要父子关系、整页枚举或同一画面的多组查询时用 `tree = self.device.get_ui_tree()`，只取一次 XML，返回的 `UiNode` 在 `UiElement` 基础上提供层级。默认 `compressed=False`。树和节点均可调用 `find(...)` 取首个匹配或 `None`，`find_all(...)` 取全部匹配。节点查询仅搜索后代。用 `parent` 取直接父节点，`children` 取直接子节点。层级按实际页面确认。
+- 两种查询的多个条件取交集。支持 `text`、`description`、`resourceId`、`className`、`textContains`、`descriptionContains`、`textMatches`、`descriptionMatches`（正则全匹配）及布尔条件 `clickable`、`enabled`、`checkable`、`checked`、`selected`、`scrollable`。节点属性用 `text`、`description`、`resource_id`、`class_name` 和上述布尔字段。
+- `bounds` 为屏幕内的像素边界，`width`、`height`、`center` 为尺寸和中心点。无可见范围的容器不能点击。单击、双击、长按均可传 `obj=element` 或 `obj=node`。翻页、滚动、布局或状态变化后重新取树，禁止复用旧坐标。
+- 普通用例不自行解析 XML 或用正则计算中心。保存原始 XML 产物时才直接调用 `dump_ui_hierarchy()`。
+
+例如已确认标题的直接父容器就是设置行，且需求要求关闭自动亮度时，先按行区分同类开关。
+
+```python
+tree = self.device.get_ui_tree()
+titles = tree.find_all(text="自动亮度")
+assert len(titles) == 1, "自动亮度标题缺失或不唯一"
+row = titles[0].parent
+assert row is not None, "缺少自动亮度所在行"
+switches = row.find_all(className="android.widget.Switch", checkable=True)
+assert len(switches) == 1, "该行开关缺失或不唯一"
+switch = switches[0]
+if switch.checked:
+    self.device.click(obj=switch)
+```
+
 ## 将探索回执写入脚本
 
 优先使用回执中的 `script_args`，没有该字段时参考已确认的 `args`。坐标点击、双击和长按用 `script_args.point`，坐标滑动和拖动用 `script_args.start` 和 `end`。这些是比例坐标，写为 Python 元组，保留时长、次数和间隔。

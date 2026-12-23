@@ -6,7 +6,7 @@ from typing import Annotated, Any, Literal
 from pydantic import Field, StrictBool, StrictInt, StrictStr
 
 from exfw.aw.device import AdbDriver, Orientation
-from .session import DeviceSession
+from .manager import DeviceManager
 
 
 QUERIES = {
@@ -64,20 +64,23 @@ _TYPES = {
 }
 
 
-def _adapt(session: DeviceSession, method, description, *, query):
+def _adapt(manager: DeviceManager, method, description, *, query):
     name = method.__name__
 
     def tool(**args):
         if query:
-            if not session.device:
-                raise ValueError("请先 connect_device")
-            return {name.removeprefix("get_"): getattr(session.device, name)(**args)}
-        snapshot = session._current(args.pop("observation_id"))
-        return session._execute(snapshot, name, args)
+            device = manager.by_serial(args.pop("serial")).device
+            return {name.removeprefix("get_"): getattr(device, name)(**args)}
+        session = manager.for_observation(args.pop("observation_id"))
+        return session.execute(name, args)
 
     # FastMCP 根据签名生成 schema，工具参数中不暴露 self 或任意方法名。
     sig = signature(method, eval_str=True)
-    params = [] if query else [Parameter("observation_id", Parameter.KEYWORD_ONLY, annotation=str)]
+    if query:
+        description += "多机时必须指定 serial。"
+        params = [Parameter("serial", Parameter.KEYWORD_ONLY, annotation=str | None, default=None)]
+    else:
+        params = [Parameter("observation_id", Parameter.KEYWORD_ONLY, annotation=str)]
     overrides = _TYPES.get(method, {})
     for param in list(sig.parameters.values())[1:]:
         params.append(param.replace(kind=Parameter.KEYWORD_ONLY,
@@ -88,8 +91,8 @@ def _adapt(session: DeviceSession, method, description, *, query):
     return tool
 
 
-def aw_tools(session: DeviceSession):
+def aw_tools(manager: DeviceManager):
     for method, description in QUERIES.items():
-        yield _adapt(session, method, description, query=True)
+        yield _adapt(manager, method, description, query=True)
     for method, description in ACTIONS.items():
-        yield _adapt(session, method, description, query=False)
+        yield _adapt(manager, method, description, query=False)

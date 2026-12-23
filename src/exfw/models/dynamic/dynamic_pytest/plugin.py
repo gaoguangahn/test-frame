@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Mapping
+from dataclasses import replace
 import pytest
 
 from exfw.aw.device.errors import DeviceUnavailableError
@@ -15,7 +16,7 @@ from exfw.pytest_framework.rounds.runner import get_or_create_round_task_runner
 
 from exfw.models.dynamic.capture.service import DynamicModelCaptureService
 from .round.round_capture import DynamicModelRoundCaptureTask
-from .config import load_dynamic_model_config
+from .config import DynamicProcessingConfig, load_dynamic_model_config
 from .runtime import DYNAMIC_MODEL_RUNTIME_KEY, DynamicModelRuntime
 
 
@@ -43,12 +44,19 @@ def pytest_configure(config: pytest.Config) -> None:
             "请确保项目根 conftest.py 已加载 pytest_ext.plugin。"
         )
 
+    debug = config.pluginmanager.hasplugin("exfw.debug.plugin")
     runtime = config.stash.get(DYNAMIC_MODEL_RUNTIME_KEY, None)
 
     if runtime is None:
         run_config = config.stash[EXFW_RUN_CONFIG_KEY]
         try:
             dynamic_model_config = load_dynamic_model_config(run_config.project_config)
+            if debug:
+                # 仅覆盖本次动态模型回放，不修改项目配置或其他模型的运行参数。
+                dynamic_model_config = replace(
+                    dynamic_model_config,
+                    processing=DynamicProcessingConfig(analysis_enabled=False, upload_enabled=False),
+                )
             processing = dynamic_model_config.processing
         except (TypeError, ValueError) as error:
             raise pytest.UsageError(f"动态模型配置无效：{error}") from error
@@ -96,6 +104,11 @@ def pytest_configure(config: pytest.Config) -> None:
             },
         )
         logger.info("动态模型结果处理：解析=%s，上传=%s", processing.analysis_enabled, processing.upload_enabled)
+
+    # 即使只执行一轮，注册轮次任务也会启动持续采集。用例级 fixture 仍正常执行。
+    if debug:
+        logger.info("动态模型调试：跳过轮次级采集，保留用例级日志和 Trace")
+        return
 
     round_task_runner = get_or_create_round_task_runner(config)
 

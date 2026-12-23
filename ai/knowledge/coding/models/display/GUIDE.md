@@ -28,20 +28,17 @@
 
 脚本只需进入显示页且设备支持时，可用 `self.device.start_intent("android.settings.DISPLAY_SETTINGS")`。任务要求验证列表入口或指定操作路径时，在脚本中保留该路径，并断言已到达预期页面。
 
-只核对指定选项时按已确认的名称定位。任务要求枚举时再读取列表，并区分标题、说明和当前值。
+只核对指定选项时按已确认的名称定位。任务要求枚举时再读取列表，并区分标题、说明和当前值。多组同名控件按[结构化控件查询](../../framework/GUIDE.md#结构化控件查询)限定所在容器。
 
 示例适用于已确认页面标题是 `android:id/action_bar_title`、目标列表每一行的名称是 `android:id/title` 且同页无其他分组的情况。其他页面按实际容器限定范围。
 
 ```python
-from xml.etree import ElementTree as ET
-
 # 用独立的页面标志确认落点，预期选项缺失时仍然要记录实际列表。
 assert self.device.find_element(
     resourceId="android:id/action_bar_title", text=page_title, timeout=5
 ) is not None, f"未进入{page_title}"
-root = ET.fromstring(self.device.dump_ui_hierarchy(compressed=False))
-titles = root.findall(".//node[@resource-id='android:id/title']")
-options = [text for node in titles if (text := node.get("text", "").strip())]
+titles = self.device.find_elements(resourceId="android:id/title")
+options = [title.text.strip() for title in titles if title.text.strip()]
 self.test_logger.info("%s 可用选项 %s", page_title, options)
 assert options, f"{page_title}未提取到选项"
 assert expected in options, f"缺少{expected}，实际选项 {options}"

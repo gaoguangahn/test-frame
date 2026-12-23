@@ -19,12 +19,12 @@
 
 **每个 Trace 只包含对应的被测动作和紧随其后的等待。** 前置准备、输入、页面验证、弹窗处理和无关点击均放在采集块外。连续同类滑动可共用一条，遇到导航、验证或循环换轮就分开。返回上一页的 back 不计作退出应用。
 
-例如首页点击搜索框从 A 进入 B，点击及等待采 `AppClick1`。在 B 内提交搜索后仍为 B，提交不采点击 Trace，用关键词和结果页特征确认落点。若提交进入 C，再单独采 `AppClick2`。断言均放在采集块外。
+例如首页点击搜索框从 A 进入 B，点击及等待采 `AppClick1`。探索确认在 B 内提交搜索后仍为 B，提交不采点击 Trace。若提交进入 C，再单独采 `AppClick2`。Activity 变化只决定此处的采集范围。下面示例假设提交后仍为 B，且没有额外的[页面检查需求](GUIDE.md#什么时候检查页面)。
 
 ```python
 self.device.click(text="搜索")
 time.sleep(2)
-assert self.page_waiter.wait_ui(judge_elements={"text": ["综合", "magic9"]})
+
 with self.tracer.collect(self.device.serial, "AppSwipe1", description="浏览搜索结果"):
     self.device.swipe(direction=Direction.UP, times=3)
     time.sleep(2)

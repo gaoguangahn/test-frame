@@ -12,6 +12,8 @@ Codex 和 Claude Code 的项目入口共用 [generate-case](../../ai/skills/gene
 
 例如「用动态模型生成从桌面打开设置、进入蓝牙页面、验证开关存在并返回桌面的用例。需要时可在授权手机上找控件，保持蓝牙状态，这次只生成脚本。」
 
+同一 MCP 服务可同时连接多台 Android 设备，单机调用方式不变。主从机协作时按[多设备协作](../../ai/guides/exploration.md#多设备协作)管理各端的观察与连接。
+
 ## 扩展 MCP 动作
 
 参数可直接传给 AW 的方法加入[注册清单](../../src/exfw/mcp/registry.py)。只读方法放 `QUERIES`，改变设备状态的动作放 `ACTIONS`。工具签名和默认值取自 AW，动作自动校验观察编号并刷新回执。
