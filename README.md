@@ -110,4 +110,3 @@ uv run python -m pytest -p exfw.debug.plugin tests/generic/test_home.py::TestHom
 - [框架架构图及介绍（PDF）](docs/exfw_architecture_zh.pdf)
 - [通用 pytest 插件与 fixture](src/exfw/pytest_framework/README.md)
 - [设备 AI 操作及模型配置](src/exfw/aw/ai/README.md)
-- 修改框架后可运行 `uv run python -m pytest framework_tests -q`。[框架回归测试](framework_tests/)
