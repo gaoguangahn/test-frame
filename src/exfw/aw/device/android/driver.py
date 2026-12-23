@@ -10,6 +10,7 @@ from logging import Logger
 import numpy as np
 import uiautomator2 as u2
 
+from ..ui_tree import UiElement, UiTree
 from ..types import Orientation, Point, TouchSegment
 from .capabilities.apps import AppsCapability
 from .capabilities.clock import ClockCapability
@@ -136,7 +137,7 @@ class AdbDriver:
     def click(
         self,
         *,
-        obj: u2.UiObject | None = None,
+        obj: u2.UiObject | UiElement | None = None,
         point=None,
         text=None,
         textMatches=None,
@@ -159,7 +160,7 @@ class AdbDriver:
     def double_click(
         self,
         *,
-        obj: u2.UiObject | None = None,
+        obj: u2.UiObject | UiElement | None = None,
         point=None,
         text=None,
         textMatches=None,
@@ -184,7 +185,7 @@ class AdbDriver:
     def long_click(
         self,
         *,
-        obj: u2.UiObject | None = None,
+        obj: u2.UiObject | UiElement | None = None,
         point=None,
         text=None,
         textMatches=None,
@@ -215,6 +216,14 @@ class AdbDriver:
 
     def dump_ui_hierarchy(self, *, compressed: bool = True) -> str:
         return self.ui.dump_ui_hierarchy(compressed=compressed)
+
+    def get_ui_tree(self, *, compressed: bool = False) -> UiTree:
+        """读取一份静态控件树，支持多次查找和父子关系查询。"""
+        return self.ui.get_ui_tree(compressed=compressed)
+
+    def find_elements(self, **conditions) -> list[UiElement]:
+        """按 UIAutomator 选择器批量查询，不等待、不获取层级。"""
+        return self.ui.find_elements(**conditions)
 
     def get_page_elements(self, light: bool = False):
         return self.ui.get_page_elements(light)

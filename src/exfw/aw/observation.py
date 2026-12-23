@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import re
 from dataclasses import dataclass, field
 from itertools import islice
 
@@ -11,9 +10,8 @@ import numpy as np
 from lxml import etree
 
 from exfw.aw.device import AdbDriver
+from exfw.aw.device.ui_tree import Bounds, parse_hierarchy, visible_bounds
 
-_BOUNDS = re.compile(r"\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]")
-Bounds = tuple[int, int, int, int]
 MAX_CONTROLS = 40
 MAX_PAGE_TEXT = 12
 
@@ -84,9 +82,7 @@ def read_tree(device: AdbDriver, revision: int):
     xml = device.dump_ui_hierarchy(compressed=False)
     if not xml or not xml.strip():
         return Screen(f"obs_{revision}", package, activity, size, (), (), (), False), etree.Element("hierarchy"), ()
-    root = etree.fromstring(xml.encode("utf-8"))
-    if root.tag != "hierarchy":
-        raise ValueError("Android UI 层级缺少 hierarchy 根节点")
+    root = parse_hierarchy(xml)
     controls = []
     labels = []
     secure_regions = []
@@ -118,16 +114,6 @@ def read_tree(device: AdbDriver, revision: int):
         f"obs_{revision}", package, activity, size, nodes,
         tuple(dict.fromkeys(labels)), tuple(secure_regions), True,
     ), root, tuple(node for node, _, _ in controls)
-
-
-def visible_bounds(node: etree._Element, size: tuple[int, int]) -> Bounds | None:
-    match = _BOUNDS.fullmatch(node.get("bounds", ""))
-    if match is None or node.get("visible-to-user") == "false":
-        return None
-    left, top, right, bottom = map(int, match.groups())
-    left, top = max(0, left), max(0, top)
-    right, bottom = min(size[0], right), min(size[1], bottom)
-    return (left, top, right, bottom) if left < right and top < bottom else None
 
 
 def _label(node: etree._Element) -> str:

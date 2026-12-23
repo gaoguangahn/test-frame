@@ -1,7 +1,7 @@
 """动态用例的设备入口；借用单设备驱动，统计仅属于当前用例。"""
 import uiautomator2 as u2
 
-from exfw.aw.device import AdbDriver
+from exfw.aw.device import AdbDriver, UiElement
 from ..action_stats import ActionStatsRecorder, record_action
 from .launcher import DynamicLauncherMixin
 from .scenarios import DynamicScenarioMixin
@@ -50,7 +50,7 @@ class DynamicDevice(DynamicLauncherMixin, DynamicScenarioMixin):
     def click(
         self,
         *,
-        obj: u2.UiObject | None = None,
+        obj: u2.UiObject | UiElement | None = None,
         point=None,
         text=None,
         textMatches=None,
@@ -69,7 +69,7 @@ class DynamicDevice(DynamicLauncherMixin, DynamicScenarioMixin):
     def double_click(
         self,
         *,
-        obj: u2.UiObject | None = None,
+        obj: u2.UiObject | UiElement | None = None,
         point=None,
         text=None,
         textMatches=None,
@@ -90,7 +90,7 @@ class DynamicDevice(DynamicLauncherMixin, DynamicScenarioMixin):
     def long_click(
         self,
         *,
-        obj: u2.UiObject | None = None,
+        obj: u2.UiObject | UiElement | None = None,
         point=None,
         text=None,
         textMatches=None,

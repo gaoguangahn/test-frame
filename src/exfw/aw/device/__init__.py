@@ -1,4 +1,5 @@
 from .android.driver import AdbDriver
+from .ui_tree import UiElement, UiNode, UiTree
 from .types import DeviceType, Direction, Orientation, Point, TouchSegment
 
-__all__ = ["AdbDriver", "DeviceType", "Direction", "Orientation", "Point", "TouchSegment"]
+__all__ = ["AdbDriver", "UiElement", "UiNode", "UiTree", "DeviceType", "Direction", "Orientation", "Point", "TouchSegment"]

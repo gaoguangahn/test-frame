@@ -1,8 +1,8 @@
 """Android 控件查找与交互；动作失败保留查找条件，输入操作不记录原文。"""
-import lxml.etree as etree
 import uiautomator2 as u2
 
 from ...errors import ElementNotFoundError, InvalidArgumentError, OperationError
+from ...ui_tree import UiElement, UiTree, parse_hierarchy
 from .base import AndroidCapability
 
 
@@ -67,6 +67,9 @@ class UiCapability(AndroidCapability):
         return None
 
     def _perform_click(self, action, obj, point, duration, **conditions):
+        if isinstance(obj, UiElement):
+            # 已经选定目标，不能再用同名属性重新定位。
+            point, obj, conditions = obj.center, None, {}
         selector = self._build_selector(**conditions)
         target = "已传入控件" if obj is not None else ", ".join(
             f"{key}={str(value)[:100]!r}" for key, value in selector.items()
@@ -106,7 +109,7 @@ class UiCapability(AndroidCapability):
     def click(
         self,
         *,
-        obj: u2.UiObject | None = None,
+        obj: u2.UiObject | UiElement | None = None,
         point=None,
         text=None,
         textMatches=None,
@@ -115,7 +118,7 @@ class UiCapability(AndroidCapability):
         descriptionMatches=None,
         className=None,
     ):
-        """点击一个元素, 支持已查找到的 UiObject、selector 或坐标。"""
+        """点击一个元素, 支持实时 UiObject、快照 UiElement、selector 或坐标。"""
 
         self._perform_click("点击", obj, point, None,
                             text=text, textMatches=textMatches, resourceId=resourceId,
@@ -125,7 +128,7 @@ class UiCapability(AndroidCapability):
     def double_click(
         self,
         *,
-        obj: u2.UiObject | None = None,
+        obj: u2.UiObject | UiElement | None = None,
         point=None,
         text=None,
         textMatches=None,
@@ -135,7 +138,7 @@ class UiCapability(AndroidCapability):
         className=None,
         duration=0.1,
     ):
-        """双击某个元素, 支持已查找到的 UiObject、selector 或坐标。"""
+        """双击某个元素, 支持实时 UiObject、快照 UiElement、selector 或坐标。"""
 
         self._perform_click("双击", obj, point, duration,
                             text=text, textMatches=textMatches, resourceId=resourceId,
@@ -145,7 +148,7 @@ class UiCapability(AndroidCapability):
     def long_click(
         self,
         *,
-        obj: u2.UiObject | None = None,
+        obj: u2.UiObject | UiElement | None = None,
         point=None,
         text=None,
         textMatches=None,
@@ -155,7 +158,7 @@ class UiCapability(AndroidCapability):
         className=None,
         duration=1.0,
     ):
-        """长按某个元素, 支持已查找到的 UiObject、selector 或坐标。"""
+        """长按某个元素, 支持实时 UiObject、快照 UiElement、selector 或坐标。"""
 
         self._perform_click("长按", obj, point, duration,
                             text=text, textMatches=textMatches, resourceId=resourceId,
@@ -186,13 +189,35 @@ class UiCapability(AndroidCapability):
         """读取 Android UI 层级，保留节点之间的关系。"""
         return self.device.dump_hierarchy(compressed=compressed)
 
+    def get_ui_tree(self, *, compressed: bool = False) -> UiTree:
+        """默认保留完整层级，不采集截图和前台信息。"""
+        size = self.connection.refresh_screen_size()
+        return UiTree(self.dump_ui_hierarchy(compressed=compressed), size)
+
+    def find_elements(self, **conditions) -> list[UiElement]:
+        """一次设备端批量查询，仅返回匹配项，不获取 XML 或逐项读取 info。"""
+        selector = {key: value for key, value in conditions.items() if value is not None}
+        if not selector:
+            raise InvalidArgumentError("请指定控件条件，枚举全屏请用 get_ui_tree().find_all()")
+        obj = self.device(**selector)
+        # 旧版 uiautomator2 尚未封装 info_list，使用同一个批量 RPC。
+        if hasattr(obj, "info_list"):
+            infos = obj.info_list()
+        else:
+            infos = obj.jsonrpc.objInfoOfAllInstances(obj.selector)
+        # 页面变化时，设备端可能返回空的匹配项。
+        return [
+            element for info in infos
+            if info and (element := UiElement.from_info(info, selector.get("resourceId", ""))) is not None
+        ]
+
     def get_page_elements(self, light: bool = False):
         """获取页面所有元素"""
         current_page = self.dump_ui_hierarchy()
         if not current_page:
             return []
 
-        root = etree.fromstring(current_page.encode("utf-8"))
+        root = parse_hierarchy(current_page)
 
         if light:
             xpath_expr = "//*[@text!='' or @content-desc!='']"
