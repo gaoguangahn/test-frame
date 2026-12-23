@@ -35,6 +35,20 @@ model = 替换为模型名
 - 有事件才写入 `.ai-memory/pending/`。同一轮成功后在 state 留空的 .done 去重，接口失败留 .failed 和来源，检查配置后可让 Dreaming 按来源手动补查。无标记、缺失记录或宿主记录格式不匹配时跳过。Hook 和短期记忆不影响脚本通过判定。
 - 第二阶段由当前会话主动执行。仅建议不清理，审核确认后可要求清理已处理事件，未决事项留在本机。
 
+## 回放历史任务，调试提炼效果
+
+在仓库根目录运行。先预览并确认内容适合发送给已配置的模型。
+
+```bash
+uv run --no-sync python ai/memory/replay.py list
+uv run --no-sync python ai/memory/replay.py run 1 --preview
+uv run --no-sync python ai/memory/replay.py run 1
+```
+
+默认列出当前项目最近 20 个已识别的任务轮次，可用 `--limit 50` 调整。查找 Codex 的 sessions、archived_sessions 和 Claude Code 的 projects 历史，支持 CODEX_HOME 和 CLAUDE_CONFIG_DIR。每次 list 刷新本地 .ai-memory/replay-index.json，只存定位信息和摘要指纹。序号以最近一次列表为准，内容变化时重新列出。
+
+旧记录没有 Skill 标记时用 `list --all`，再用 `run 1 --skill debug-case --preview`（也可指定 generate-case）。预览无需密钥。去掉 --preview 后才会调用已启用的模型，结果只打印，允许重复试验，不写 pending 和 state。预览仍可能包含敏感内容，请勿直接分享。
+
 ## 整理团队知识
 
 用 Codex 的 `$dreaming` 或 Claude Code 的 `/dreaming` 调用[历史复盘](../../ai/skills/dreaming/SKILL.md)。例如「复盘本周百度用例的探索与回放，检查断言是否有效，只给建议」或「根据这次会话和运行结果更新应用知识，给我审核差异」。

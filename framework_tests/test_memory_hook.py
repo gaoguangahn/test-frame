@@ -135,3 +135,54 @@ def test_joint_task_shares_one_request(workspace):
     prompt = calls[0]["messages"][0]["content"]
     assert prompt.count("# 任务与背景") == 1
     assert prompt.index("generate-case") < prompt.index("debug-case")
+
+
+def test_replay_history(workspace, monkeypatch):
+    _, local, calls, _ = workspace
+    root = local.parent
+    monkeypatch.setenv("CODEX_HOME", str(root / "codex"))
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(root / "claude"))
+
+    def cli(*args, ok=True):
+        result = subprocess.run([sys.executable, "-B", "-X", "utf8", "ai/memory/replay.py", *args],
+                                cwd=root, capture_output=True, encoding="utf8", timeout=10)
+        assert (result.returncode == 0) == ok, result.stderr
+        return result.stdout + result.stderr
+
+    def put(name, rows):
+        path = root / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("".join(json.dumps(r) + "\n" for r in rows), encoding="utf8")
+        return path
+
+    rows = [dict(type="session_meta", payload=dict(id="s", cwd=str(root)))]
+    for day, skill in [(1, "debug-case"), (3, "generate-case")]:
+        rows.extend([dict(codex("task_started", turn_id=str(day)), timestamp=f"2026-01-0{day}"),
+                     codex("user_message", message=f"任务{day} api_key=private"),
+                     codex("message", role="user", content=[dict(text=f"<skill><name>{skill}</name>")])])
+    path = put("codex/sessions/2026/test.jsonl", rows)
+    put("codex/sessions/other.jsonl",
+        [dict(type="session_meta", payload=dict(id="x", cwd=str(root.parent))), *rows[1:]])
+    put("claude/projects/project/one.jsonl", [
+        dict(type="user", cwd=str(root), sessionId="c", uuid="1", timestamp="2026-01-02",
+             message=dict(content="<command-name>/debug-case</command-name> 调试任务")),
+        dict(type="user", cwd=str(root), sessionId="c", uuid="2", timestamp="2026-01-04",
+             message=dict(content="历史无标记"))])
+
+    listing = cli("list")
+    assert len(listing.splitlines()) == 3 and "private" not in listing
+    assert "调试任务" in cli("list", "--limit", "2")
+    preview = cli("run", "1", "--preview")
+    assert "任务3" in preview and "任务1" not in preview and "private" not in preview
+    assert not calls
+    cli("run", "1")
+    assert calls[-1]["messages"][1]["content"] in preview
+    cli("run", "2")
+    assert "调试任务" in calls[-1]["messages"][1]["content"]
+    path.write_text(path.read_text(encoding="utf8").replace("private", "private changed"), encoding="utf8")
+    cli("run", "1", ok=False)
+    assert "历史无标记" in cli("list", "--all")
+    cli("run", "1", ok=False)
+    (local / "memory.ini").unlink()
+    assert "历史无标记" in cli("run", "1", "--skill", "generate-case", "--preview")
+    assert len(calls) == 2 and not (local / "state").exists() and not (local / "pending").exists()

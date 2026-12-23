@@ -59,31 +59,39 @@ def claude_start(row):
         p.get("type") == "tool_result" for p in parts)
 
 
-def read_turn(host, hook):
-    path = Path(hook["transcript_path"])
+def turns(host, path, session_id):
+    """按从新到旧的顺序划分轮次，供 Stop 和手动回放共用。"""
     rows = []
-    turn = hook.get("turn_id")
     for row in backwards(path, path.stat().st_size):
         if host == "codex":
             if row.get("type") not in ("event_msg", "response_item"):
                 continue
             p = row.get("payload") or {}
             if row.get("type") == "event_msg" and p.get("type") == "task_started":
-                if not turn or p.get("turn_id") == turn:
-                    return p["turn_id"], row.get("timestamp"), codex(reversed(rows))
-                rows.clear()  # 后一轮已开始，不能把它一起发出
+                if p.get("turn_id"):
+                    yield p["turn_id"], row.get("timestamp"), codex(reversed(rows))
+                rows.clear()
                 continue
         elif row.get("type") in ("user", "assistant"):
             if row.get("isSidechain"):
                 continue
-            if row.get("sessionId") not in (None, hook["session_id"]):
+            if row.get("sessionId") not in (None, session_id):
                 continue
             if claude_start(row):
                 rows.append(row)
-                return row["uuid"], row.get("timestamp"), claude(reversed(rows))
+                if row.get("uuid"):
+                    yield row["uuid"], row.get("timestamp"), claude(reversed(rows))
+                rows.clear()
+                continue
         else:
             continue
         rows.append(row)
+
+
+def read_turn(host, hook):
+    for turn in turns(host, Path(hook["transcript_path"]), hook["session_id"]):
+        if host == "claude" or not hook.get("turn_id") or turn[0] == hook["turn_id"]:
+            return turn
     return None
 
 

@@ -16,6 +16,14 @@ ROOT = HERE.parents[1]
 LOCAL = ROOT / ".ai-memory"
 
 
+def messages(text, skills):
+    # 通用背景只发一次，同轮生成并调试时按业务顺序补充两段说明。
+    sections = ["extract"] + [s for s in ("generate-case", "debug-case") if s in skills]
+    prompt = "\n\n".join((HERE / "prompts" / f"{s}.md").read_text(encoding="utf8").strip()
+                         for s in sections)
+    return [{"role": "system", "content": prompt}, {"role": "user", "content": text}]
+
+
 def extract(config, text, skills):
     import requests
 
@@ -27,16 +35,11 @@ def extract(config, text, skills):
         raise ValueError("base_url")
     if not config["api_key"] or not config["model"]:
         raise ValueError("config")
-    # 通用背景只发一次，同轮生成并调试时按业务顺序补充两段说明。
-    sections = ["extract"] + [s for s in ("generate-case", "debug-case") if s in skills]
-    prompt = "\n\n".join((HERE / "prompts" / f"{s}.md").read_text(encoding="utf8").strip()
-                         for s in sections)
     response = requests.post(
         base + "/chat/completions",
         headers={"Authorization": "Bearer " + config["api_key"]},
         json={"model": config["model"], "response_format": {"type": "json_object"},
-              "messages": [{"role": "system", "content": prompt},
-                           {"role": "user", "content": text}]},
+              "messages": messages(text, skills)},
         timeout=(8, 75), allow_redirects=False,
     )
     response.raise_for_status()
@@ -64,10 +67,15 @@ def write_json(path, data):
     tmp.replace(path)
 
 
-def run(host, hook):
+def load_config():
     ini = configparser.ConfigParser(interpolation=None)
     ini.read(LOCAL / "memory.ini", encoding="utf-8-sig")
-    if not ini.getboolean("memory", "enabled", fallback=False):
+    return ini["memory"] if ini.getboolean("memory", "enabled", fallback=False) else None
+
+
+def run(host, hook):
+    config = load_config()
+    if config is None:
         return
     if (hook.get("hook_event_name") != "Stop" or not hook.get("transcript_path")
             or Path(hook["cwd"]).resolve() != ROOT or hook.get("agent_id")):
@@ -105,7 +113,7 @@ def run(host, hook):
     try:
         if done.exists() or pending.exists():
             return
-        events = extract(ini["memory"], text, skills)
+        events = extract(config, text, skills)
         if events:
             pending.parent.mkdir(exist_ok=True)
             write_json(pending, {"source": source, "events": events})
