@@ -42,7 +42,15 @@ if switch.checked:
 
 ## 将探索回执写入脚本
 
-优先使用回执中的 `script_args`，没有该字段时参考已确认的 `args`。坐标点击、双击和长按用 `script_args.point`，坐标滑动和拖动用 `script_args.start` 和 `end`。这些是比例坐标，写为 Python 元组，保留时长、次数和间隔。
+MCP 请求和 Python 方法的参数不同。生成脚本优先使用动作回执的 `script_args`。例如在 1080 × 2400 屏幕上点击同一点：
+
+| 阶段 | 写法 |
+| --- | --- |
+| MCP 探索 | `click` 传 `{"observation_id":"obs_2","point_1000":[750,250]}` |
+| 动作回执 | `args.point` 是像素 `[810,600]`，`script_args.point` 是比例 `[0.75,0.25]` |
+| Python 脚本 | `self.device.click(point=(0.75, 0.25))` |
+
+交付前核对参数名和单位。点击、双击和长按用 `point`，坐标滑动和拖动用 `start`、`end`。将回执中的比例原样写为元组，不再除以 1000。禁止把 `point_1000` 等 MCP 字段传入 Python 方法，或只改参数名、保留千分值。没有 `script_args` 时按 AW 签名核对 `args` 及其单位。
 
 `touch_path`、`multi_touch`、`pinch_in` 和 `pinch_out` 的 AW 坐标与半径使用像素。跨分辨率回放时按运行时屏幕或目标区域计算，避免直接照搬探索设备的像素值。
 

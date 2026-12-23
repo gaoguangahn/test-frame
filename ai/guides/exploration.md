@@ -48,7 +48,7 @@
 - `slide` 的 `direction` 表示手指移动方向。也可以成对传千分坐标 `start_1000`、`end_1000`。`times` 指次数，`interval` 单位为秒。
 - 拖动滑块用 `drag`，指定 `start_1000`、`end_1000` 和秒数 `duration`。`pinch_in` 缩小，`pinch_out` 放大，中心用千分坐标，半径按屏宽千分值传入。
 - 复杂手势按需使用。`touch_path` 的 `segments_1000` 如 `[[[200,500],[500,500],0.3],[[500,500],[500,800],0.2]]`，每段首尾相接。`multi_touch` 的 `paths_1000` 如 `[[[400,500],[200,500]],[[600,500],[800,500]]]`，两指各给一对起终点。
-- 无可用控件或匹配不清时，按[控件与坐标选择原则](../knowledge/shared/locators.md)用 `get_screenshot` 查看同轮画面。目标清晰即可传 `point_1000`，预览不清时再传 `full_size=true`。换页或滚动后使用新观察。
+- 无可用控件或匹配不清时，按[控件与坐标选择原则](../knowledge/shared/locators.md)用 `get_screenshot` 查看同轮画面。预览不清时再传 `full_size=true`。目标清晰即可用 MCP 的 `point_1000` 点击，确认落点后按[回执示例](../knowledge/coding/framework/GUIDE.md#将探索回执写入脚本)改写为 Python 的 `point`。换页或滚动后使用新观察。
 - 验证控件时记录归属和状态属性，供脚本写运行时断言。
 
 ## 刷新观察或转回编码
