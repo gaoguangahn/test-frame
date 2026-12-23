@@ -119,6 +119,12 @@ class Snapshot:
             result["hint"] += "滚动或换页后请用新 observation_id 重新查询。"
         return result
 
+    def pixel(self, point):
+        """千分坐标映射到本轮屏幕内的像素，边缘 1000 落在最后一个像素。"""
+        if not all(0 <= v <= 1000 for v in point):
+            raise ValueError("千分坐标两轴都应在 0 到 1000 之间")
+        return tuple(min(side - 1, round(v * side / 1000)) for v, side in zip(point, self.screen.size))
+
     def target(self, element_id, point):
         if (element_id is None) == (point is None):
             raise ValueError("请提供唯一定位属性，或从 element_id 和 point_1000 中选择一个")
@@ -128,9 +134,6 @@ class Snapshot:
             _, (x1, y1, x2, y2) = self.nodes[element_id]
             pixel = ((x1 + x2) // 2, (y1 + y2) // 2)
         else:
-            if not all(0 <= v <= 1000 for v in point):
-                raise ValueError("point_1000 两轴都应在 0 到 1000 之间")
-            pixel = tuple(min(side - 1, round(v * side / 1000))
-                          for v, side in zip(point, self.screen.size))
+            pixel = self.pixel(point)
         point = tuple(_script_ratio(px, side) for px, side in zip(pixel, self.screen.size))
         return pixel, {**evidence, "script_args": {"point": point}}

@@ -2,6 +2,8 @@
 
 生成和调试用例共用本指南。设备操作以当前任务的授权范围为准。连接环境和项目 MCP 的启用方式见[首次使用](../../docs/ai/README.md)。
 
+仅在缺少页面、参数或状态证据时操作真机。已明确的日志采集、Trace 和运行时断言直接按编码规范写入脚本。用户指定了操作路径时，沿该路径探索，不能用直达页面或写系统设置替代。
+
 ## 连接和操作
 
 - 要查真机时直接调用 `exfw-device` 的 `list_devices`。多机按用户或测试床指定的序列号选择。已有本次有效连接时直接复用，无需重复查 ADB、读服务源码或检查 pytest 配置。
@@ -9,7 +11,14 @@
 - `connect_device` 返回首轮观察。连接可在同一任务中复用，结束、中断或交接 pytest 时调用 `disconnect_device`。
 - 每种设备动作都有独立工具及参数定义。直接向目标工具传最新 `observation_id` 和该工具的参数。按 `after.observation_id` 串行续接，动作后的页面状态以 `after` 为准。
 - 使用 `start_pkg` 按包名启动，包名未知时用 `find_apps` 核实。按桌面图标启动时用 `start_app`，图标文字或描述可先通过桌面上的 `find_elements` 确认。`stop_app` 接收明确的包名。
+- 已知入口时可用 `start_activity` 或 `start_intent`，例如通过 `action="android.settings.DISPLAY_SETTINGS"` 打开显示设置。`open_control` 打开控制中心，`open_notification` 打开通知栏，`press` 发送系统按键。
 - 目标输入框已聚焦时无需再点击，直接用 `replace_focused_text` 替换聚焦框中的内容。动作回执的 `args` 省略原文，后续页面仍可能显示输入内容。
+
+## 读取和调整系统状态
+
+- `screen_state`、`get_orientation`、`get_auto_rotation`、`get_brightness`、`get_auto_brightness` 直接读取当前值，无需传观察编号，也不刷新页面快照。页面自行变化时用 `observe`。
+- 按需调整设置前先读原值，记录需恢复的状态。`set_orientation` 会锁定方向，注意 `set_auto_rotation` 的联动。`set_brightness` 使用设备支持的整数值，不能直接把 50% 写成 50。自动亮度由 `set_auto_brightness` 单独控制。
+- `lock` 灭屏，`unlock` 唤醒并尝试解除非安全锁屏。仅当没有可用快照且 `screen_state` 为 `SLEEP` 时，可省略编号调用 `unlock`。亮屏不代表已解锁。
 
 ## 确认定位
 
@@ -21,8 +30,10 @@
 {"observation_id":"obs_2","text":"屏幕刷新率"}
 ```
 
-- `click` 和 `long_click` 支持组合 `text`、`description`、`resourceId`，也可单独传当轮 `element_id` 或 `point_1000`（两轴均为 0 到 1000）。查询字段 `resource_id` 对应动作参数 `resourceId`。
+- `click`、`double_click` 和 `long_click` 支持组合 `text`、`description`、`resourceId`，也可单独传当轮 `element_id` 或 `point_1000`（两轴均为 0 到 1000）。查询字段 `resource_id` 对应动作参数 `resourceId`。
 - `slide` 的 `direction` 表示手指移动方向。也可以成对传千分坐标 `start_1000`、`end_1000`。`times` 指次数，`interval` 单位为秒。
+- 拖动滑块用 `drag`，指定 `start_1000`、`end_1000` 和秒数 `duration`。`pinch_in` 缩小，`pinch_out` 放大，中心用千分坐标，半径按屏宽千分值传入。
+- 复杂手势按需使用。`touch_path` 的 `segments_1000` 如 `[[[200,500],[500,500],0.3],[[500,500],[500,800],0.2]]`，每段首尾相接。`multi_touch` 的 `paths_1000` 如 `[[[400,500],[200,500]],[[600,500],[800,500]]]`，两指各给一对起终点。
 - 定位不清时用 `get_screenshot` 查看同轮截图。默认预览不清晰时传 `full_size=true`。快照只包含屏幕可见内容，换页或滚动后使用新一轮观察。
 - 验证控件时记录归属和状态属性，供脚本写运行时断言。
 

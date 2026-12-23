@@ -1,6 +1,6 @@
 """面向 MCP 的独立设备动作。参数定义随每个工具公开。"""
 
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any
 
 from pydantic import Field, StrictStr
 
@@ -13,8 +13,10 @@ Point1000 = tuple[Axis, Axis]
 Count = Annotated[int, Field(strict=True, gt=0)]
 Seconds = Annotated[float, Field(strict=True, ge=0, allow_inf_nan=False)]
 Duration = Annotated[float, Field(strict=True, gt=0, allow_inf_nan=False)]
-PackageName = Annotated[str, Field(pattern=r"^[A-Za-z0-9_]+(?:\.[A-Za-z0-9_]+)+$")]
-NavigationMethod = Literal["key", "swipe"]
+Percent = Annotated[float, Field(strict=True, gt=0, le=100)]
+Radius = Annotated[int, Field(strict=True, gt=0, le=500)]
+Segment = tuple[Point1000, Point1000, Duration]
+FingerPath = tuple[Point1000, Point1000]
 
 
 def resolve_click(snapshot, *, text, resourceId, description, element_id, point_1000):
@@ -46,23 +48,31 @@ class DeviceTools:
         """点击。定位不清时用 find_elements(detail=true) 核实目标，优先传一组唯一匹配的属性。
         也可单独传本轮 element_id 或千分坐标 point_1000，两轴均为 0 到 1000。
         """
-        snapshot = self.session._current(observation_id)
-        args, evidence = resolve_click(snapshot, text=text, resourceId=resourceId, description=description,
-                                       element_id=element_id, point_1000=point_1000)
-        return self.session._execute(snapshot, "click", args, evidence)
+        return self._click("click", observation_id, text, resourceId, description, element_id, point_1000)
+
+    def double_click(self, observation_id: str, *, text: StrictStr | None = None,
+                     resourceId: StrictStr | None = None, description: StrictStr | None = None,
+                     element_id: str | None = None, point_1000: Point1000 | None = None,
+                     duration: Duration = 0.1) -> dict[str, Any]:
+        """双击。定位方式与 click 相同，duration 是两次点击的间隔秒数。"""
+        return self._click("double_click", observation_id, text, resourceId, description,
+                           element_id, point_1000, duration=duration)
 
     def long_click(self, observation_id: str, *, text: StrictStr | None = None,
                    resourceId: StrictStr | None = None, description: StrictStr | None = None,
                    element_id: str | None = None, point_1000: Point1000 | None = None,
                    duration: Duration = 1.0) -> dict[str, Any]:
         """长按。定位方式与 click 相同。duration 是按住的秒数。"""
+        return self._click("long_click", observation_id, text, resourceId, description,
+                           element_id, point_1000, duration=duration)
+
+    def _click(self, action, observation_id, text, resource_id, description, element_id, point, **options):
         snapshot = self.session._current(observation_id)
-        args, evidence = resolve_click(snapshot, text=text, resourceId=resourceId, description=description,
-                                       element_id=element_id, point_1000=point_1000)
-        args["duration"] = duration
+        args, evidence = resolve_click(snapshot, text=text, resourceId=resource_id, description=description,
+                                       element_id=element_id, point_1000=point)
         if "script_args" in evidence:
-            evidence["script_args"]["duration"] = duration
-        return self.session._execute(snapshot, "long_click", args, evidence)
+            evidence["script_args"].update(options)
+        return self.session._execute(snapshot, action, {**args, **options}, evidence)
 
     def slide(self, observation_id: str, *, direction: Direction | None = None,
               start_1000: Point1000 | None = None, end_1000: Point1000 | None = None,
@@ -77,40 +87,81 @@ class DeviceTools:
             return self.session._execute(snapshot, "slide", {"direction": direction, **args})
         if direction is not None or start_1000 is None or end_1000 is None:
             raise ValueError("请单独提供 direction，或同时提供 start_1000 和 end_1000")
+        return self._move(snapshot, "slide", start_1000, end_1000, args)
+
+    def drag(self, observation_id: str, *, start_1000: Point1000, end_1000: Point1000,
+             duration: Duration) -> dict[str, Any]:
+        """从起点拖动到终点，坐标为千分值，duration 单位秒。"""
+        return self._move(self.session._current(observation_id), "drag", start_1000, end_1000,
+                          {"duration": duration})
+
+    def _move(self, snapshot, action, start_1000, end_1000, args):
         start, start_evidence = snapshot.target(None, start_1000)
         end, end_evidence = snapshot.target(None, end_1000)
         script_args = dict(args, start=start_evidence["script_args"]["point"],
                            end=end_evidence["script_args"]["point"])
-        return self.session._execute(snapshot, "slide", dict(args, start=start, end=end), {"script_args": script_args})
+        return self.session._execute(snapshot, action, dict(args, start=start, end=end), {"script_args": script_args})
 
     def replace_focused_text(self, observation_id: str, *, text: StrictStr) -> dict[str, Any]:
         """替换当前聚焦输入框的全部内容。先确认焦点。回执的 args 省略输入内容。"""
         snapshot = self.session._current(observation_id)
         return self.session._execute(snapshot, "replace_focused_text", {"text": text}, redact=True)
 
-    def home(self, observation_id: str, *, method: NavigationMethod = "key") -> dict[str, Any]:
-        """返回系统桌面。method 默认使用系统键，也可指定手势 swipe。"""
-        return self.session._execute(self.session._current(observation_id), "home", {"method": method})
-
-    def back(self, observation_id: str, *, method: NavigationMethod = "key") -> dict[str, Any]:
-        """返回上一页。method 默认使用系统键，也可指定手势 swipe。"""
-        return self.session._execute(self.session._current(observation_id), "back", {"method": method})
-
-    def open_multitask(self, observation_id: str, *, method: NavigationMethod = "key") -> dict[str, Any]:
-        """打开最近任务。method 默认使用系统键，也可指定手势 swipe。"""
-        return self.session._execute(self.session._current(observation_id), "open_multitask", {"method": method})
-
-    def start_pkg(self, observation_id: str, *, package_name: PackageName) -> dict[str, Any]:
-        """按包名启动应用。包名不确定时用 find_apps 查询。"""
-        return self.session._execute(self.session._current(observation_id), "start_pkg", {"package_name": package_name})
-
-    def start_app(self, observation_id: str, *, app_name: StrictStr, max_pages: Count = 6) -> dict[str, Any]:
-        """回桌面并按图标的实际文字或描述启动应用。图标名不确定时在桌面用 find_elements 核实。max_pages 包含首页。"""
+    def touch_path(self, observation_id: str, *, segments_1000: Annotated[list[Segment], Field(min_length=1)],
+                   interval: Duration = 0.01) -> dict[str, Any]:
+        """单指连续轨迹。每段为 [起点,终点,秒数]，千分坐标，相邻段首尾相接。同点停留，interval 为插值间隔秒数。"""
         snapshot = self.session._current(observation_id)
-        if not app_name.strip():
-            raise ValueError("图标名称不能为空")
-        return self.session._execute(snapshot, "start_app", {"app_name": app_name, "max_pages": max_pages})
+        segments = []
+        for start, end, seconds in segments_1000:
+            a, b = snapshot.pixel(start), snapshot.pixel(end)
+            if segments and segments[-1][1] != a:
+                raise ValueError("相邻轨迹的终点和起点必须相同")
+            segments.append((a, b, seconds))
+        return self.session._execute(snapshot, "touch_path", dict(segments=segments, interval=interval))
 
-    def stop_app(self, observation_id: str, *, package_name: PackageName) -> dict[str, Any]:
-        """停止 package_name 指定的应用。"""
-        return self.session._execute(self.session._current(observation_id), "stop_app", {"package_name": package_name})
+    def multi_touch(self, observation_id: str, *, paths_1000: tuple[FingerPath, FingerPath],
+                    duration: Duration = 0.5) -> dict[str, Any]:
+        """两指同步直线手势。每根手指提供一组 [起点,终点] 千分坐标，duration 单位秒。"""
+        snapshot = self.session._current(observation_id)
+        paths = [(snapshot.pixel(a), snapshot.pixel(b)) for a, b in paths_1000]
+        return self.session._execute(snapshot, "multi_touch", dict(paths=paths, duration=duration))
+
+    def pinch_in(self, observation_id: str, *, center_1000: Point1000 | None = None,
+                 radius_1000: Radius | None = None, percent: Percent = 80,
+                 duration: Duration = 0.5) -> dict[str, Any]:
+        """双指收拢缩小。中心用千分坐标，外半径按屏宽千分值，percent 为收拢百分比，duration 单位秒。"""
+        return self._pinch("pinch_in", observation_id, center_1000, radius_1000, percent, duration)
+
+    def pinch_out(self, observation_id: str, *, center_1000: Point1000 | None = None,
+                  radius_1000: Radius | None = None, percent: Percent = 80,
+                  duration: Duration = 0.5) -> dict[str, Any]:
+        """双指展开放大。中心用千分坐标，外半径按屏宽千分值，percent 为展开百分比，duration 单位秒。"""
+        return self._pinch("pinch_out", observation_id, center_1000, radius_1000, percent, duration)
+
+    def _pinch(self, action, observation_id, center, radius, percent, duration):
+        snapshot = self.session._current(observation_id)
+        width = snapshot.screen.size[0]
+        args = dict(percent=percent, duration=duration)
+        x = width // 2
+        if center is not None:
+            args["center"] = snapshot.pixel(center)
+            x = args["center"][0]
+        available = min(x, width - 1 - x)
+        if radius is not None:
+            # 偶数屏宽的中心两侧相差一个像素，半屏半径取较短侧。
+            args["radius"] = min((width - 1) // 2, max(1, round((width - 1) * radius / 1000)))
+        if available < args.get("radius", 2):
+            raise ValueError("缩放触点超出屏幕，请调整中心或半径")
+        return self.session._execute(snapshot, action, args)
+
+    def unlock(self, observation_id: str | None = None) -> dict[str, Any]:
+        """唤醒屏幕并尝试解除非安全锁屏，不输入密码。息屏且观察失败时可省略编号。"""
+        if not self.session.device:
+            raise ValueError("请先 connect_device")
+        if observation_id is None and self.session.snapshot is None:
+            if self.session.device.screen_state() != "SLEEP":
+                raise ValueError("请先 observe 并使用最新 observation_id")
+            snapshot = None
+        else:
+            snapshot = self.session._current(observation_id)
+        return self.session._execute(snapshot, "unlock", {})

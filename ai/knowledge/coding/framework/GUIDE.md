@@ -18,6 +18,8 @@
 
 ## 将探索回执写入脚本
 
-优先使用回执中的 `script_args`，没有该字段时参考已确认的 `args`。坐标动作的 `args` 记录实际像素，`script_args` 提供用于回放的比例坐标。点击和长按用 `point`，坐标滑动用 `start` 和 `end`。将数组写为 Python 元组，保留长按时长、滑动次数和间隔等参数。
+优先使用回执中的 `script_args`，没有该字段时参考已确认的 `args`。坐标点击、双击和长按用 `script_args.point`，坐标滑动和拖动用 `script_args.start` 和 `end`。这些是比例坐标，写为 Python 元组，保留时长、次数和间隔。
+
+`touch_path`、`multi_touch`、`pinch_in` 和 `pinch_out` 的 AW 坐标与半径使用像素。跨分辨率回放时按运行时屏幕或目标区域计算，避免直接照搬探索设备的像素值。
 
 按目标模型指南把探索动作映射到脚本方法，避免直接拼接 `self.device.<action>`。例如同一次 `slide` 在通用模型可用 `self.device.slide(...)`，在动态模型中需根据所在页面选择对应的场景方法。设备序列号、MCP 调用、临时控件编号和千分坐标字段留在探索过程。输入内容从用户参数或运行时数据源取得。

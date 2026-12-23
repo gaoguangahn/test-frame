@@ -14,7 +14,9 @@ Codex 和 Claude Code 的项目入口共用 [generate-case](../../ai/skills/gene
 
 ## 扩展 MCP 动作
 
-MCP 在[服务入口](../../src/exfw/mcp/server.py)明确注册[设备工具](../../src/exfw/mcp/device_tools.py)。每种动作独立声明参数并复用 AW，正式脚本的模型专属方法见[编码索引](../../ai/knowledge/coding/INDEX.md)。新增工具时复用会话的观察与回执流程。升级后重启 MCP，使用[协议测试](../../framework_tests/test_device_mcp.py)核对参数、执行与回执。
+参数可直接传给 AW 的方法加入[注册清单](../../src/exfw/mcp/registry.py)。只读方法放 `QUERIES`，改变设备状态的动作放 `ACTIONS`。工具签名和默认值取自 AW，动作自动校验观察编号并刷新回执。
+
+需要转换坐标、处理定位或隐藏输入时，在[设备工具](../../src/exfw/mcp/device_tools.py)中适配并在[服务入口](../../src/exfw/mcp/server.py)注册。模型专属方法留给[脚本编码](../../ai/knowledge/coding/INDEX.md)。更新后重启 MCP，核对参数、执行与回执。
 
 ## 可选的异步经验提炼
 

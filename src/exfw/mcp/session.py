@@ -94,7 +94,7 @@ class DeviceSession:
         # 动作名来自独立工具中的固定值，和工具调用参数无关。
         execute = getattr(self.device, action)
         # 参数无效时保留快照，动作一旦发出就不得再次使用旧编号。
-        before = snapshot.screen
+        before = snapshot.screen if snapshot else None
         self.snapshot = None
         try:
             execute(**args)
@@ -103,7 +103,8 @@ class DeviceSession:
 
         time.sleep(1)
         result = dict(action=action, args={} if redact else args,
-                      before_activity=before.activity, before_package=before.package)
+                      before_activity=before.activity if before else None,
+                      before_package=before.package if before else None)
         if evidence:
             result.update(evidence)
         try:

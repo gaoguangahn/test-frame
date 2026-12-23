@@ -5,6 +5,7 @@ from inspect import signature
 from mcp.server.fastmcp import FastMCP
 
 from .device_tools import DeviceTools
+from .registry import aw_tools
 from .session import DeviceSession
 
 
@@ -16,9 +17,10 @@ class DeviceMCP(FastMCP):
         for tool in (
             session.list_devices, session.connect_device, session.disconnect_device,
             session.find_apps, session.observe, session.find_elements, session.get_screenshot,
-            actions.click, actions.long_click, actions.slide, actions.replace_focused_text,
-            actions.home, actions.back, actions.open_multitask,
-            actions.start_pkg, actions.start_app, actions.stop_app,
+            *aw_tools(session),
+            actions.click, actions.double_click, actions.long_click, actions.replace_focused_text,
+            actions.slide, actions.drag, actions.touch_path, actions.multi_touch,
+            actions.pinch_in, actions.pinch_out, actions.unlock,
         ):
             self.add_tool(tool)
             self._parameters[tool.__name__] = set(signature(tool).parameters)
