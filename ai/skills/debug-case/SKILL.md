@@ -17,7 +17,7 @@ description: 在 EXFW 工作区分析 Android pytest 失败。按授权独立回
 
 多机回放前逐台核对角色和初始状态，释放本次所有 MCP 连接。失败时结合各角色的现场和时间顺序，先区分发起端未触发、对端未收到和收到后处理失败。需要补查时按[多设备协作](../../guides/exploration.md#多设备协作)刷新对应设备。
 
-从[调试诊断](../../knowledge/debugging/diagnosis.md)按症状查失败位置、业务步骤和已有现场。缺少 App 路径或现场依据时，按[探索索引](../../knowledge/exploration/INDEX.md)补查。需要重连时按[设备探索工具指南](../../guides/exploration.md)连接同一台设备，先比较失败时与当前的页面。
+从[调试诊断](../../knowledge/debugging/diagnosis.md)按症状查失败位置、业务步骤和已有现场。缺少 App 路径或现场依据时，按[探索索引](../../knowledge/exploration/INDEX.md)补查。真机补查按[探索边界](../../guides/exploration.md#探索边界)通过 `exfw-device` 连接原设备，先比较失败时与当前的页面。定位失败时按[定位指南](../../knowledge/shared/locators.md)排查。
 
 依据证据区分定位、等待或状态、脚本调用、框架、环境和疑似产品问题。只修授权范围内的脚本问题，修改后按目标模型指南执行交付自查，保持原有业务路径和验证语义。删除断言、吞掉异常或把实测值改成预期都不能作为修复。
 

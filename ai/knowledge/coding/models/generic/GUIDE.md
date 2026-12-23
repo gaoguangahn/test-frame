@@ -8,6 +8,8 @@
 
 ## 编写用例
 
+优先直接调用能满足需求的 AW 方法。定位按[控件与坐标选择原则](../../../shared/locators.md)处理。已有可靠做法时，不为假设中的失败预写多套定位、重试或降级逻辑。
+
 - self.device 是 main 或唯一的 AdbDriver。多机用 self.devices["角色名"]。self.step("描述") 单独调用。self.ai 是可选的运行期 AI，生成普通可回放脚本时优先使用确定性方法。
 - 使用 AW 的 `start_pkg`、`start_app`、`click`、`slide`、`back` 等驱动方法。动态模型的 `swipe`、`page_waiter`、`tracer` 和显示模型的 `display_logs` 由各自的模型提供。需要等待可使用 exfw.aw.verify.common_verify.CommonWaiter。先确认已进入目标页面，再进行断言。
 - 日志断言先定义来源、触发动作与有效时间窗。没有触发操作时，按用户要求限定观察窗口。
