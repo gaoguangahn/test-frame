@@ -85,7 +85,9 @@ bvl/
 !/.agents/skills/dreaming/
 /.agents/skills/dreaming/*
 !/.agents/skills/dreaming/SKILL.md
+/.ai-memory/
 /.claude/*
+!/.claude/settings.json
 !/.claude/skills/
 /.claude/skills/*
 !/.claude/skills/generate-case/

@@ -16,8 +16,27 @@ Codex 和 Claude Code 的项目入口共用 [generate-case](../../ai/skills/gene
 
 MCP 在[服务入口](../../src/exfw/mcp/server.py)明确注册[设备工具](../../src/exfw/mcp/device_tools.py)。每种动作独立声明参数并复用 AW，正式脚本的模型专属方法见[编码索引](../../ai/knowledge/coding/INDEX.md)。新增工具时复用会话的观察与回执流程。升级后重启 MCP，使用[协议测试](../../framework_tests/test_device_mcp.py)核对参数、执行与回执。
 
+## 可选的异步经验提炼
+
+从仓库根目录启动 Codex 或 Claude Code，先完成上面的 uv 同步。在本机新建 `.ai-memory/memory.ini`（Git 已忽略），使用获准处理项目对话和测试信息的 OpenAI 兼容接口。
+
+```ini
+[memory]
+enabled = true
+base_url = https://example.com/v1
+api_key = 替换为自己的密钥
+model = 替换为模型名
+```
+
+接口需支持 POST /chat/completions 和 json_object。远程使用 HTTPS，回环地址允许 HTTP。未配置或 enabled = false 时不读历史、不发请求。两端重新打开可信工作区，在 /hooks 查看 Stop，Codex 还需审核信任项目 Hook。受宿主版本或组织策略限制时可直接手动复盘。
+
+- 用 `$generate-case`、`$debug-case` 或 Claude Code 的 `/generate-case`、`/debug-case` 发起任务。Stop 在后台只处理本轮有 Skill 调用证据的任务。Codex 识别注入的 Skill 或入口约定的读取标记，Claude 识别斜杠指令或 Skill 工具。普通聊天、Dreaming 和未重新调用 Skill 的追问不继承上轮标记。
+- 启用后向配置的模型发送本轮用户和助手文本、筛选后的设备工具与 pytest 摘要，最多约 1.2 万字符。排除图片、思考内容和大段输出，常见密钥做遮盖，但无法保证完全脱敏。请勿在敏感会话启用。跨轮、子任务或截断的证据可在复盘时回查。
+- 有事件才写入 `.ai-memory/pending/`。同一轮成功后在 state 留空的 .done 去重，接口失败留 .failed 和来源，检查配置后可让 Dreaming 按来源手动补查。无标记、缺失记录或宿主记录格式不匹配时跳过。Hook 和短期记忆不影响脚本通过判定。
+- 第二阶段由当前会话主动执行。仅建议不清理，审核确认后可要求清理已处理事件，未决事项留在本机。
+
 ## 整理团队知识
 
 用 Codex 的 `$dreaming` 或 Claude Code 的 `/dreaming` 调用[历史复盘](../../ai/skills/dreaming/SKILL.md)。例如「复盘本周百度用例的探索与回放，检查断言是否有效，只给建议」或「根据这次会话和运行结果更新应用知识，给我审核差异」。
 
-按需读取宿主可访问的项目会话及对应运行产物。跨电脑或历史已过期时，可提供脱敏对话片段、脚本或运行目录。团队通过 Git 共享按[编写规范](../../ai/guides/knowledge-writing.md)整理的知识。
+按需读取宿主可访问的项目会话及对应运行产物。跨电脑或历史已过期时，可提供脱敏对话片段、脚本或运行目录。普通成功任务可以不产生任何变更。只有能改变后续决策的经验才按[准入规则](../../ai/skills/dreaming/references/admission.md)筛选，按[知识归属](../../ai/skills/dreaming/references/organization.md)整理。团队审核差异后通过 Git 共享。

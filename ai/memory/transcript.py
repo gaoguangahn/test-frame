@@ -1,0 +1,165 @@
+"""只读取当前任务轮次。宿主的 JSONL 属于内部格式，无法确认边界或调用时跳过。"""
+
+import json
+import re
+from pathlib import Path
+
+SKILLS = {"generate-case", "debug-case"}
+SECRET = re.compile(
+    r"""(?ix)(?:bearer\s+|sk-|(?:api[_-]?key|token|password|secret|cookie|密码|密钥)["']?\s*[:=：]\s*["']?)[^\s,;}"']+"""
+)
+
+
+def clean(text):
+    text = SECRET.sub("[已隐藏]", text)
+    text = re.sub(r"[\w.+-]+@[\w.-]+\.\w+|(?<!\d)1[3-9]\d{9}(?!\d)", "[已隐藏]", text)
+    return re.sub(r"[A-Za-z0-9+/=]{180,}", "[二进制省略]", text)
+
+
+def compact(text, dialogue=False):
+    # 不送原始控件树、截图、脚本源码或整段日志。保留短文本和失败线索。
+    if not isinstance(text, str):
+        return ""
+    if dialogue and len(text) > 1200:
+        text = text[:550] + "\n[省略]\n" + text[-600:]
+    if len(text) > 1200 or re.search(r'"(?:bounds|nodes|elements|image|base64)"|<hierarchy', text):
+        text = "\n".join(line for line in text.splitlines()
+                         if len(line) < 350 and re.search(
+                             r"Error|failed|passed|assert|timeout|activity|失败|异常|超时", line, re.I))
+    return clean(text.strip())[:1200]
+
+
+def backwards(path, end):
+    """从本次文件末尾向前读，避免每天反复扫描整场对话。"""
+    with path.open("rb") as f:
+        rest = b""
+        while end:
+            size = min(end, 65536)
+            end -= size
+            f.seek(end)
+            lines = (f.read(size) + rest).split(b"\n")
+            rest = lines[0]
+            for line in reversed(lines[1:]):
+                if line.strip():
+                    yield json.loads(line)
+        if rest.strip():
+            yield json.loads(rest)
+
+
+def blocks(message):
+    content = message.get("content", [])
+    return [{"type": "text", "text": content}] if isinstance(content, str) else content or []
+
+
+def claude_start(row):
+    if row.get("type") != "user" or row.get("isMeta"):
+        return False
+    parts = blocks(row.get("message", {}))
+    return any(p.get("type") == "text" for p in parts) and not any(
+        p.get("type") == "tool_result" for p in parts)
+
+
+def read_turn(host, hook):
+    path = Path(hook["transcript_path"])
+    rows = []
+    turn = hook.get("turn_id")
+    for row in backwards(path, path.stat().st_size):
+        if host == "codex":
+            if row.get("type") not in ("event_msg", "response_item"):
+                continue
+            p = row.get("payload") or {}
+            if row.get("type") == "event_msg" and p.get("type") == "task_started":
+                if not turn or p.get("turn_id") == turn:
+                    return p["turn_id"], row.get("timestamp"), codex(reversed(rows))
+                rows.clear()  # 后一轮已开始，不能把它一起发出
+                continue
+        elif row.get("type") in ("user", "assistant"):
+            if row.get("isSidechain"):
+                continue
+            if row.get("sessionId") not in (None, hook["session_id"]):
+                continue
+            if claude_start(row):
+                rows.append(row)
+                return row["uuid"], row.get("timestamp"), claude(reversed(rows))
+        else:
+            continue
+        rows.append(row)
+    return None
+
+
+def codex(rows):
+    skills, parts, tools = set(), [], {}
+    for row in rows:
+        p = row.get("payload") or {}
+        kind = p.get("type")
+        if row.get("type") == "event_msg":
+            if kind in ("user_message", "agent_message"):
+                parts.append(("用户" if kind == "user_message" else "助手", p.get("message")))
+            continue
+        if row.get("type") != "response_item":
+            continue
+        if kind == "message" and p.get("role") == "user":
+            for block in blocks(p):
+                text = block.get("text", "")
+                match = re.match(r"\s*<skill>\s*<name>(generate-case|debug-case)</name>", text)
+                if match:
+                    skills.add(match[1])
+        elif kind == "function_call":
+            name = p.get("name", "")
+            args = p.get("arguments") or "{}"
+            if name in ("exec_command", "shell_command", "shell"):
+                try:
+                    obj = json.loads(args)
+                except ValueError:
+                    continue
+                cmd = str(obj.get("cmd") or obj.get("command"))
+                for skill in SKILLS:
+                    if (cmd.rstrip().endswith(f"# exfw:{skill}")
+                            and f"ai/skills/{skill}/SKILL.md" in cmd.replace("\\", "/")):
+                        skills.add(skill)
+                if re.search(r"\bpytest\b", cmd):
+                    tools[p.get("call_id")] = "pytest"
+            elif "exfw-device" in name or "exfw_device" in name:
+                tools[p.get("call_id")] = name
+                parts.append((name, args))
+        elif kind == "function_call_output" and p.get("call_id") in tools:
+            parts.append((tools[p["call_id"]], p.get("output")))
+    return skills, parts
+
+
+def claude(rows):
+    skills, parts, tools = set(), [], {}
+    for row in rows:
+        for b in blocks(row["message"]):
+            kind = b.get("type")
+            if kind == "text":
+                text = b.get("text", "")
+                if row["type"] == "user":
+                    match = re.match(
+                        r"\s*(?:<command-message>[^<]*</command-message>\s*)?"
+                        r"<command-name>/(generate-case|debug-case)</command-name>", text)
+                    if match:
+                        skills.add(match[1])
+                    if row.get("isMeta"):
+                        continue
+                parts.append((row["type"], text))
+            elif kind == "tool_use":
+                name, args = b.get("name", ""), b.get("input", {})
+                if name == "Skill" and args.get("skill") in SKILLS:
+                    skills.add(args["skill"])
+                elif "exfw-device" in name or "exfw_device" in name:
+                    tools[b["id"]] = name
+                    parts.append((name, json.dumps(args, ensure_ascii=False)))
+                elif name in ("Bash", "PowerShell") and re.search(r"\bpytest\b", args.get("command", "")):
+                    tools[b["id"]] = "pytest"
+            elif kind == "tool_result" and b.get("tool_use_id") in tools:
+                for item in blocks(b):
+                    parts.append((tools[b["tool_use_id"]], item.get("text")))
+    return skills, parts
+
+
+def digest(parts):
+    dialogue = {"user", "assistant", "用户", "助手"}
+    lines = [f"{role}: {s}" for role, raw in parts if (s := compact(raw, role in dialogue))]
+    text = "\n".join(lines)
+    return text if len(text) <= 12000 else text[:3000] + "\n[中间省略]\n" + text[-8900:]
