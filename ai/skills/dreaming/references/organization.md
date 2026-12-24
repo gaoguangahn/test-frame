@@ -8,7 +8,7 @@
 | 已证实影响同一应用多个场景的共同条件 | 只写一次。已有主题可复用时从相关索引行链接，确需独立查找才建 `common.md`，写明哪些场景需要它。 |
 | 换应用仍成立，有独立案例或共同机制支持的特殊故障经验 | `ai/knowledge/patterns/<主题>.md`，在 `ai/knowledge/INDEX.md` 按症状登记。首次有正文时再建目录。 |
 | 默认导航、通用定位、调试操作方法或任务分工 | 对照 `ai/guides/` 或 `ai/skills/`，仅提出改进建议。 |
-| 框架 API、模型方法、Trace、watcher、断言和清理约定 | 对照 `ai/coding/framework/` 或 `ai/coding/models/<模型>/`，仅建议。个人偏好不升级为团队经验。 |
+| 框架 API、模型方法、Trace、watcher、断言和清理约定 | 方法签名和行为查 `ai/api/`，编码策略查 `ai/coding/framework/` 或 `ai/coding/models/<模型>/`，仅建议。个人偏好不升级为团队经验。 |
 
 ## 手工补充应用知识
 

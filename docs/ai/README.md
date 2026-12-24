@@ -1,6 +1,8 @@
 # 在 EXFW 工作区生成和调试用例
 
-Codex 和 Claude Code 的项目入口共用 [generate-case](../../ai/skills/generate-case/SKILL.md) 和 [debug-case](../../ai/skills/debug-case/SKILL.md)。按任务查[操作指南](../../ai/guides/exploration.md)、[编码规范](../../ai/coding/INDEX.md)和[团队经验](../../ai/knowledge/INDEX.md)。
+Codex 和 Claude Code 的项目入口共用 [generate-case](../../ai/skills/generate-case/SKILL.md) 和 [debug-case](../../ai/skills/debug-case/SKILL.md)。按任务查[操作指南](../../ai/guides/exploration/GUIDE.md)、[编码规范](../../ai/coding/INDEX.md)和[团队经验](../../ai/knowledge/INDEX.md)。
+
+编写或修复 Python 脚本时，可按任务直达 [Python 用例 API](../../ai/api/INDEX.md)，按模型与任务查方法。维护公开入口后运行 `python ai/api/check.py`。
 
 ## 首次使用
 
@@ -8,11 +10,11 @@ Codex 和 Claude Code 的项目入口共用 [generate-case](../../ai/skills/gene
 2. 确认本机安装了 `uv`。真机探索需要 ADB、手机 USB 调试和本机授权。首次同步较慢时，在项目根目录执行 `uv sync --extra mcp --no-dev --inexact`，再重新加载项目。
 3. 新用例使用 Codex 的 `$generate-case` 或 Claude Code 的 `/generate-case`。调试脚本使用 `$debug-case` 或 `/debug-case`。如需真机回放，先按[仓库说明](../../README.md#配置测试床)配置测试床，并核对[测试套入口](../../README.md#运行第一条设备用例)及目标模型的插件要求。
 
-两端的 `.codex/config.toml` 与 `.mcp.json` 都会通过 uv 在本地启动 `exfw-device`。按需查阅[设备探索](../../ai/guides/exploration.md)和[执行及调试产物](../../ai/guides/execution.md)。
+两端的 `.codex/config.toml` 与 `.mcp.json` 都会通过 uv 在本地启动 `exfw-device`。按需查阅[设备探索](../../ai/guides/exploration/GUIDE.md)和[执行及调试产物](../../ai/guides/execution.md)。
 
 例如「用动态模型生成从桌面打开设置、进入蓝牙页面、验证开关存在并返回桌面的用例。需要时可在授权手机上找控件，保持蓝牙状态，这次只生成脚本。」
 
-同一 MCP 服务可同时连接多台 Android 设备，单机调用方式不变。主从机协作时按[多设备协作](../../ai/guides/exploration.md#多设备协作)管理各端的观察与连接。
+同一 MCP 服务可同时连接多台 Android 设备，单机调用方式不变。主从机协作时按[多设备协作](../../ai/guides/exploration/GUIDE.md#多设备协作)管理各端的观察与连接。
 
 ## 扩展 MCP 动作
 

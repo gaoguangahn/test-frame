@@ -1,44 +1,25 @@
-# EXFW 公共能力
+# 公共编码规范
 
-先核对目标模型的基类和 fixture 实际注入的对象。基类和方法定义是签名、默认值、返回值与异常的依据。可先用下表定位源码。
+## 通用原则
 
 - `exfw.pytest_framework.plugin` 负责测试床、轮次、步骤与结果。`BaseTestCase` 提供日志、产物目录和轮次信息。`DeviceCase` 增加 `self.step()` 和设备上下文，`self.device` 取 `main` 或唯一设备，多机时也可按角色通过 `self.devices` 访问。
 - 用例使用框架注入的设备和运行时能力。用例创建的采集进程、临时设置或测试数据由该用例负责收尾。业务用例按现有项目的 `tests/` 目录组织，可收集的脚本使用 `test_*.py`、`Test*` 和 `test_*`。
-- 新增业务用例时复用测试套的插件配置。全新检出时按[项目 README](../../../README.md#运行第一条设备用例)创建测试套入口，再按模型指南补充专属插件。选择节点、试跑和排查结果见[执行指南](../../guides/execution.md)。
+- 新增业务用例时复用测试套的插件配置。新测试套在上级 `conftest.py` 中声明 `pytest_plugins = ["exfw.pytest_framework.plugin"]`，再按模型指南补充专属插件。
+- **选择方法**。确认基类与实际注入的对象。专属入口查目标模型指南，公共能力查 [AW](../../api/aw/INDEX.md) 或直接查[设备方法](../../api/aw/device/INDEX.md)。不确定包装关系时看[模型与 AW 对照](../../api/INDEX.md)。只在手册不足或与现场冲突时核对具体源码。
+- **还原业务流程**。用说明或 `self.step()` 交代关键动作的目的。保留指定路径、顺序、完整参数和负载。去掉探路、绕行、误入与纠错。去除遮挡后若到达正确目标，保留原入口。多机按测试床角色访问，接收端限时等待对端事件，各端分别清理。
+- **定位与干扰**。按[定位原则](../../guides/locators.md)选择最简单可靠的实现。一次性准备写入前置条件。仅对遇到或有可靠依据的偶发干扰在触发点做条件处理，避免无条件关闭或逐步检测。保留用例要求验证的弹窗。
+- **断言与时序**。按需求和模型规定选择断言，探索时为决定下一步而做的观察无需逐项变成验证。预期不能由现场结果反推。连续动作按[动作衔接](#脚本中的动作衔接)处理，使用 MCP 结果时查[回执转换](#将探索回执写入脚本)。
+- **信息缺口**。有依据的推断就地标记 `# 待验证：假设及依据，如何核实`，同一假设合并说明。不编造控件、坐标、接口、数据或成功判据。关键步骤仍无法实现时保留已有正式用例，另存 `draft_<场景>.py`，缺口处 `raise NotImplementedError(...)`，写完其他可实现部分。
 
-| 需求 | 源码入口 | 注意事项 |
-| --- | --- | --- |
-| 设备操作、导航、应用、系统状态 | [设备驱动](../../../src/exfw/aw/device/android/driver.py) 中的 `AdbDriver` | 常用 self.device.click、find_element、slide、start_pkg。替换聚焦框用 replace_focused_text，指定输入框时用 set_text(text, obj=...)。stop_app 要求包名。 |
-| 滑动及坐标 | [手势](../../../src/exfw/aw/device/android/capabilities/gestures.py)、[设备类型](../../../src/exfw/aw/device/types.py) | Direction 表示手指移动方向。连续滑动传 times，interval 为秒。 |
-| UI、模板等待 | [公共等待器](../../../src/exfw/aw/verify/common_verify.py) 中的 `CommonWaiter` | 可按需构造 CommonWaiter(self.device)，等待返回布尔值，需要验证时写 assert。 |
-| 遮挡识别 | [弹窗与图像识别](../../../src/exfw/aw/popup) | 识别与处理是不同动作，先查看模型策略。 |
-| 日志 | [日志采集](../../../src/exfw/aw/logcat) | 检查模型是否已经采集。只读取本次触发后的数据，区分采集失败和未匹配，不随意清空系统日志。 |
-| 采集、键盘 | [Trace](../../../src/exfw/aw/trace)、[键盘](../../../src/exfw/aw/keyboard) | 先检查模型插件、资源和注入对象。 |
-| 运行期 AI | [运行期 AI](../../../src/exfw/aw/ai/README.md) | 仅用户明确需要在脚本运行中使用 AI 时考虑。与开发时的 MCP 探索相互独立。 |
+交付前沿执行顺序核对参数单位、完整负载、定位、时序、干扰、断言和清理。特别检查同一步内的连续操作及循环换轮。
 
-## 结构化控件查询
+## 脚本中的动作衔接
 
-- 唯一目标直接用 `self.device.click(text=...)` 等选择器。需要等待或实时对象时用 `find_element(..., timeout=...)`，未找到返回 `None`，多匹配默认操作首项。输入仍用实时对象。
-- 批量查同类控件用 `self.device.find_elements(resourceId="android:id/title")` 等带条件查询。UIAutomator 在设备端筛选，一次返回匹配项 `list[UiElement]`，未找到返回空列表。不等待、不拉取 XML，结果没有父子关系。尽量缩小匹配范围。
-- 需要父子关系、整页枚举或同一画面的多组查询时用 `tree = self.device.get_ui_tree()`，只取一次 XML，返回的 `UiNode` 在 `UiElement` 基础上提供层级。默认 `compressed=False`。树和节点均可调用 `find(...)` 取首个匹配或 `None`，`find_all(...)` 取全部匹配。节点查询仅搜索后代。用 `parent` 取直接父节点，`children` 取直接子节点。层级按实际页面确认。
-- 两种查询的多个条件取交集。支持 `text`、`description`、`resourceId`、`className`、`textContains`、`descriptionContains`、`textMatches`、`descriptionMatches`（正则全匹配）及布尔条件 `clickable`、`enabled`、`checkable`、`checked`、`selected`、`scrollable`。节点属性用 `text`、`description`、`resource_id`、`class_name` 和上述布尔字段。
-- `bounds` 为屏幕内的像素边界，`width`、`height`、`center` 为尺寸和中心点。无可见范围的容器不能点击。单击、双击、长按均可传 `obj=element` 或 `obj=node`。翻页、滚动、布局或状态变化后重新取树，禁止复用旧坐标。
-- 普通用例不自行解析 XML 或用正则计算中心。保存原始 XML 产物时才直接调用 `dump_ui_hierarchy()`。
+写脚本时，下一步操作或读值依赖上一步引起的界面变化，就给设备留出响应时间。探索时观察和决策消耗的时间，在脚本连续执行时会消失。用例指定的时序和模型专属规则优先，例如[动态模型的动作等待](../models/dynamic/trace.md#动作后的等待)。
 
-例如已确认标题的直接父容器就是设置行，且需求要求关闭自动亮度时，先按行区分同类开关。
-
-```python
-tree = self.device.get_ui_tree()
-titles = tree.find_all(text="自动亮度")
-assert len(titles) == 1, "自动亮度标题缺失或不唯一"
-row = titles[0].parent
-assert row is not None, "缺少自动亮度所在行"
-switches = row.find_all(className="android.widget.Switch", checkable=True)
-assert len(switches) == 1, "该行开关缺失或不唯一"
-switch = switches[0]
-if switch.checked:
-    self.device.click(obj=switch)
-```
+- 有可靠的就绪信号时，优先在下一步限时等到它，例如等待新页面独有的目标控件，再用返回的对象点击。超时应指出缺少的目标。若已有等待覆盖这段变化，直接复用。
+- 只需等动效、滚动或焦点稳定，且缺少可靠信号时，可用 `time.sleep(1)` 短暂停顿，启动应用可先留 2～3 秒。按实际响应调整。网络加载、对端接听等耗时不定的结果要限时等对应状态。无需为每步增加页面断言。
+- 例如滑动后按坐标点击，要等列表停稳再点。核对 [手势的组内间隔](../../api/aw/device/gestures.md) 是否已覆盖需要的停顿。保留双击、连续手势和用例指定的快节奏。
 
 ## 将探索回执写入脚本
 
@@ -52,6 +33,6 @@ MCP 请求和 Python 方法的参数不同。生成脚本优先使用动作回�
 
 交付前核对参数名和单位。点击、双击和长按用 `point`，坐标滑动和拖动用 `start`、`end`。将回执中的比例原样写为元组，不再除以 1000。禁止把 `point_1000` 等 MCP 字段传入 Python 方法，或只改参数名、保留千分值。没有 `script_args` 时按 AW 签名核对 `args` 及其单位。
 
-`touch_path`、`multi_touch`、`pinch_in` 和 `pinch_out` 的 AW 坐标与半径使用像素。跨分辨率回放时按运行时屏幕或目标区域计算，避免直接照搬探索设备的像素值。
+多指、连续轨迹等操作按 [手势坐标规则](../../api/aw/device/gestures.md) 换算。跨分辨率时按运行时屏幕或目标区域计算。
 
 按目标模型指南把探索动作映射到脚本方法，避免直接拼接 `self.device.<action>`。例如同一次 `slide` 在通用模型可用 `self.device.slide(...)`，在动态模型中需根据所在页面选择对应的场景方法。设备序列号、MCP 调用、临时控件编号和千分坐标字段留在探索过程。输入内容从用户参数或运行时数据源取得。

@@ -35,6 +35,8 @@ pytest_plugins = [
 已有动态用例时直接选用。初次上手可以新建 `tests/dynamic/test_settings.py`，用下面的例子从桌面启动系统设置并采集启动 Trace。
 
 ```python
+import time
+
 from exfw.models.dynamic import DynamicCase
 
 
@@ -44,21 +46,12 @@ class TestSettings(DynamicCase):
         self.step("启动系统设置")
         with self.tracer.collect(self.device.serial, name="AppLaunch1", description="启动系统设置"):
             self.device.start_pkg("com.android.settings")
+            time.sleep(3)
 ```
 
 用例可以用 `self.step()` 记录步骤和截图，通过 `self.page_waiter` 检查页面。Trace 使用 `self.tracer.collect()` 包住需要测量的操作，命名和动作示例见 [动态模型用例规范](../../../../ai/coding/models/dynamic/GUIDE.md)。
 
-## 设备场景封装
-
-`self.device` 是当前用例的 `DynamicDevice`，内部借用已连接的 `AdbDriver`。原有用例的操作名称、参数和返回值继续保持，连接与释放由 Pytest 会话负责。
-
-`device/launcher.py` 复用 AW 的图标启动并记录启动与翻页统计，也提供桌面图标识别。`device/scenarios.py` 提供 `swipe()`、`home_slide()`、`hiboard_slide()`、`home_search_slide()`，它们统一调用底层 `slide()`，但分别记录原有场景名称。桌面滑动不增加普通 `swipe` 计数。
-
-`action_stats.py` 只装饰动态设备方法，不修改共享驱动。动作成功后记录，`swipe` 和 `home_slide` 按 `times` 计数，手势 `home(method="swipe")` 计数，按键返回不计数。图标启动中的翻页仍记录 `home_slide`；用例已有的 `_slide()` 只执行原始滑动，不增加场景统计。失败动作不计数，但组合流程中已经成功的内部动作仍保留记录。
-
-点击、截图、停止应用等基础操作转发给驱动。页面等待、弹窗和键盘助手使用当前动态设备；键盘坐标资源可复用，助手在使用时重新绑定当前用例，避免动作进入上一用例的统计。
-
-动态模型不再提供 `self.ai` 或注入 `device_agent_factory`，也不加载 `aw/ai`。开发期使用 [生成 Skill](../../../../ai/skills/generate-case/SKILL.md) 和本地 MCP。启动应用的最小示例仅展示接口，生成正式用例时遵循模型指南。
+[动态用例 API 与设备场景统计](../../../../ai/api/models/dynamic/INDEX.md)。动态模型不注入 `self.ai`。
 
 ## 本地调试
 

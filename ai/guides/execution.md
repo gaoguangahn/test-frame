@@ -1,11 +1,22 @@
 # 检查、回放与调试产物
 
-在 EXFW 工程根目录执行。先核对用例上级的 `conftest.py`，按目标模型指南加载插件。全新工作区按[首次使用](../../docs/ai/README.md)配置环境。生成阶段只需静态检查和收集。授权回放前核对测试床、设备、前置状态、采集和上传配置，释放 MCP 连接。
+## 仅检查收集
 
-用收集命令确认完整 nodeid（含参数化编号）。下面第一条只收集，第二条用于获授权的 Debug。将路径、类名和测试床名替换成项目实际值。有自定义项目配置时传 `--project-config PATH`。
+生成阶段只做静态检查和 pytest 收集，不运行测试。全新工作区按[首次使用](../../docs/ai/README.md)配置环境。以下命令在 EXFW 工程根目录使用，按实际用例替换路径。自定义配置可传 `--project-config PATH`。
 
 ```powershell
 uv run python -m pytest --collect-only -q tests/display/test_example.py
+```
+
+记录收集到的完整 nodeid（含参数化编号）。仅生成或检查收集的任务到此停止。
+
+## 授权后回放
+
+确认已获准运行指定用例。核对上级 `conftest.py` 的插件配置、测试床、设备、前置状态、采集和上传配置。需要时查[显示模型配置](../../src/exfw/models/display/README.md)或[动态模型配置](../../src/exfw/models/dynamic/README.md)。按需核对[生成交接](#生成后立即回放)与[负载缩减](#测试负载缩减)，释放本次全部 MCP 连接。
+
+用实际 nodeid 和测试床名替换示例值。通用、显示和动态模型共用此调试入口。
+
+```powershell
 uv run python -m pytest -p exfw.debug.plugin "tests/display/test_example.py::TestExample::test_case" --testbed NAME
 ```
 
@@ -39,6 +50,12 @@ uv run python -m pytest -p exfw.debug.plugin "tests/display/test_example.py::Tes
 ```
 
 setup 或 call 失败且已有设备时尽量采集，teardown、收集错误和未连接设备的失败不额外抓图。截图与树并非原子快照。密码节点的正文、描述、提示会移除，截图对应区域遮挡。树无效、密码区域无法确定或尺寸不符时跳过截图。其他个人信息仍可能出现，按敏感测试资料处理。采集失败查看 scene.json 的 errors 或 execution.log，不替换测试异常。
+
+## 生成后立即回放
+
+仅在获准生成后立即首次回放同一用例时，由生成方在释放 MCP 连接前逐台恢复本次探索引入且会影响回放的变化。保留原有登录与业务数据。无法安全恢复且影响回放时，说明阻塞并释放连接。
+
+Debug 每次从用例要求的起点独立回放。已有脚本、其他用例及后续复跑均不做额外探索清理。初始化和收尾属于用例与框架。
 
 ## 何时交接设备
 

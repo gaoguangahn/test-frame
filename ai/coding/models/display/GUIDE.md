@@ -1,6 +1,6 @@
 # 显示模型用例
 
-亮度、显示模式、环境光和显示参数测试使用 [DisplayCase](../../../../src/exfw/models/display/base_case.py)。上级 conftest.py 加载 exfw.pytest_framework.plugin。测试床按 main 或唯一设备选取。见 [模型配置与命令](../../../../src/exfw/models/display/README.md)。
+亮度、显示模式、环境光和显示参数测试使用 [DisplayCase](../../../../src/exfw/models/display/base_case.py)。上级 conftest.py 加载 exfw.pytest_framework.plugin。测试床按 main 或唯一设备选取。
 
 ## 探索前需要确认的信息
 
@@ -8,12 +8,8 @@
 
 ## 编写用例
 
-| 需求 | 使用对象与现场信息 |
-| --- | --- |
-| 页面操作 | 用 `self.device` 打开应用、查控件、点击和滑动。验证滑轨交互时操作真实控件。 |
-| 系统读写 | 用 `self.device.display` 的 `get_brightness()`、`set_brightness()`、`get_auto_brightness()`、`set_auto_brightness()`。系统档位与滑轨比例、算法日志、实测亮度分别判断。 |
-| 显示日志 | self.display_logs.recording() 内先 mark()，再触发动作，用 since=mark 等待新样本。独立选择 wait_brightness、wait_mode 或 wait_ambient_lux。等待稳定不能证明达到指定目标值。 |
-| 显示配置 | self.display_config 和 self.device.environment 的副作用、适用设备及恢复语义查阅 README。环境模拟值读回不能代替算法日志验证。 |
+- 页面操作和系统亮度按 [AW 设备手册](../../../api/aw/device/INDEX.md) 查方法。验证滑轨交互时操作真实控件。系统档位、滑轨比例、算法日志和实测亮度分别判断。
+- 日志、配置文件和环境模拟按需读 [显示模型方法](../../../api/models/display/INDEX.md) 的对应章节。验证算法生效时以目标日志或实测为准。
 
 只为找控件时保持亮度原值。优先读取当前配置并按需求恢复。fixture 收尾会停止日志和关闭配置对象，不会自动恢复所有设备设置。不要套用动态模型的 Trace、桌面断言或运行期 AI 入口。
 
@@ -28,7 +24,7 @@
 
 脚本只需进入显示页且设备支持时，可用 `self.device.start_intent("android.settings.DISPLAY_SETTINGS")`。任务要求验证列表入口或指定操作路径时，在脚本中保留该路径，并断言已到达预期页面。
 
-只核对指定选项时按已确认的名称定位。任务要求枚举时再读取列表，并区分标题、说明和当前值。多组同名控件按[结构化控件查询](../../framework/GUIDE.md#结构化控件查询)限定所在容器。
+只核对指定选项时按已确认的名称定位。任务要求枚举时再读取列表，并区分标题、说明和当前值。多组同名控件按[结构化控件查询](../../../api/aw/device/ui.md#结构化控件查询)限定所在容器。
 
 示例适用于已确认页面标题是 `android:id/action_bar_title`、目标列表每一行的名称是 `android:id/title` 且同页无其他分组的情况。其他页面按实际容器限定范围。
 
