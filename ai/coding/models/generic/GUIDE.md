@@ -2,10 +2,6 @@
 
 普通 Android 操作、多设备协作和应用日志检查使用 [GenericCase](../../../../src/exfw/models/generic/base_case.py)。上级 conftest.py 加载 exfw.pytest_framework.plugin，设备由项目测试床提供。只分析已有日志文件、无需手机时，可编写普通 pytest 测试函数或继承 `BaseTestCase`。
 
-## 探索前需要确认的信息
-
-- 涉及新 UI 路径时，确认目标应用、入口定位和操作后的页面或状态。只验证日志时，先从需求和已有样本确认来源、触发动作及关键词。
-
 ## 编写用例
 
 优先直接调用能满足需求的 AW 方法。已有可靠做法时，不为假设中的失败预写多套定位、重试或降级逻辑。

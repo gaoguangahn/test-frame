@@ -15,4 +15,4 @@
 
 ## 其他入口
 
-按任务选择[编码规范](../coding/INDEX.md)、[设备探索](../guides/exploration/GUIDE.md)或[失败诊断](../guides/diagnosis.md)。仅整理经验时使用 [Dreaming](../skills/dreaming/SKILL.md)。
+查到需要的经验后回到当前任务。仅整理经验时使用 [Dreaming](../skills/dreaming/SKILL.md)。

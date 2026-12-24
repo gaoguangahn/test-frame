@@ -2,13 +2,6 @@
 
 用例继承 `DynamicCase`，测试床需要 `main` 设备。多机协作时，`self.device` 仍用于主机和性能采集。测试方法注入 pytest 的 `devices` 参数，通过 `devices["辅助角色名"]` 取得辅助机的 AW 驱动，辅助动作不计入主机 Trace。测试套加载 `exfw.pytest_framework.plugin`，动态模型子目录加载 `exfw.models.dynamic.dynamic_pytest.plugin`。
 
-
-## 探索前需要确认的信息
-
-- 按桌面图标启动时，确认实际图标文字或描述。
-- 对保留在业务路径中的点击，确认目标属性、操作前后的 Activity 和实际落点。若首次返回的 Activity 未稳定，继续确认最终落点。这些信息用于筛选有效动作和判断点击是否采集 Trace，不自动转成脚本断言。
-- 记录偶发遮挡的识别特征和关闭动作。需要验证返回桌面时，确认目标设备可用于断言的 Launcher Activity。
-
 ## 编写用例
 
 | 读取条件 | 规范 |

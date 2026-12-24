@@ -2,10 +2,6 @@
 
 亮度、显示模式、环境光和显示参数测试使用 [DisplayCase](../../../../src/exfw/models/display/base_case.py)。上级 conftest.py 加载 exfw.pytest_framework.plugin。测试床按 main 或唯一设备选取。
 
-## 探索前需要确认的信息
-
-按用例选择核实的内容，例如设置项名称与所属页面、开关与标题的对应关系、滑轨可操作区域、用于断言的状态特征。涉及系统设置时，从[系统设置索引](../../../knowledge/apps/com.android.settings/INDEX.md)选当前场景。
-
 ## 编写用例
 
 - 页面操作和系统亮度按 [AW 设备手册](../../../api/aw/device/INDEX.md) 查方法。验证滑轨交互时操作真实控件。系统档位、滑轨比例、算法日志和实测亮度分别判断。
