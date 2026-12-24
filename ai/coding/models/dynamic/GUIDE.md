@@ -1,6 +1,6 @@
 # 性能动态模型用例指南
 
-用例继承 `DynamicCase`，测试床需要 `main` 设备。多机协作时，`self.device` 仍用于主机和性能采集。测试方法注入 pytest 的 `devices` 参数，通过 `devices["辅助角色名"]` 取得辅助机的 AW 驱动，辅助动作不计入主机 Trace。测试套加载 `exfw.pytest_framework.plugin`，动态模型子目录加载 `exfw.models.dynamic.dynamic_pytest.plugin`。安装和配置见[动态模型使用指南](../../../../../src/exfw/models/dynamic/README.md)。
+用例继承 `DynamicCase`，测试床需要 `main` 设备。多机协作时，`self.device` 仍用于主机和性能采集。测试方法注入 pytest 的 `devices` 参数，通过 `devices["辅助角色名"]` 取得辅助机的 AW 驱动，辅助动作不计入主机 Trace。测试套加载 `exfw.pytest_framework.plugin`，动态模型子目录加载 `exfw.models.dynamic.dynamic_pytest.plugin`。安装和配置见[动态模型使用指南](../../../../src/exfw/models/dynamic/README.md)。
 
 
 ## 探索前需要确认的信息

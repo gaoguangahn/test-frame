@@ -4,17 +4,17 @@
 
 - `exfw.pytest_framework.plugin` 负责测试床、轮次、步骤与结果。`BaseTestCase` 提供日志、产物目录和轮次信息。`DeviceCase` 增加 `self.step()` 和设备上下文，`self.device` 取 `main` 或唯一设备，多机时也可按角色通过 `self.devices` 访问。
 - 用例使用框架注入的设备和运行时能力。用例创建的采集进程、临时设置或测试数据由该用例负责收尾。业务用例按现有项目的 `tests/` 目录组织，可收集的脚本使用 `test_*.py`、`Test*` 和 `test_*`。
-- 新增业务用例时复用测试套的插件配置。全新检出时按[项目 README](../../../../README.md#运行第一条设备用例)创建测试套入口，再按模型指南补充专属插件。选择节点、试跑和排查结果见[执行指南](../../../guides/execution.md)。
+- 新增业务用例时复用测试套的插件配置。全新检出时按[项目 README](../../../README.md#运行第一条设备用例)创建测试套入口，再按模型指南补充专属插件。选择节点、试跑和排查结果见[执行指南](../../guides/execution.md)。
 
 | 需求 | 源码入口 | 注意事项 |
 | --- | --- | --- |
-| 设备操作、导航、应用、系统状态 | [设备驱动](../../../../src/exfw/aw/device/android/driver.py) 中的 `AdbDriver` | 常用 self.device.click、find_element、slide、start_pkg。替换聚焦框用 replace_focused_text，指定输入框时用 set_text(text, obj=...)。stop_app 要求包名。 |
-| 滑动及坐标 | [手势](../../../../src/exfw/aw/device/android/capabilities/gestures.py)、[设备类型](../../../../src/exfw/aw/device/types.py) | Direction 表示手指移动方向。连续滑动传 times，interval 为秒。 |
-| UI、模板等待 | [公共等待器](../../../../src/exfw/aw/verify/common_verify.py) 中的 `CommonWaiter` | 可按需构造 CommonWaiter(self.device)，等待返回布尔值，需要验证时写 assert。 |
-| 遮挡识别 | [弹窗与图像识别](../../../../src/exfw/aw/popup) | 识别与处理是不同动作，先查看模型策略。 |
-| 日志 | [日志采集](../../../../src/exfw/aw/logcat) | 检查模型是否已经采集。只读取本次触发后的数据，区分采集失败和未匹配，不随意清空系统日志。 |
-| 采集、键盘 | [Trace](../../../../src/exfw/aw/trace)、[键盘](../../../../src/exfw/aw/keyboard) | 先检查模型插件、资源和注入对象。 |
-| 运行期 AI | [运行期 AI](../../../../src/exfw/aw/ai/README.md) | 仅用户明确需要在脚本运行中使用 AI 时考虑。与开发时的 MCP 探索相互独立。 |
+| 设备操作、导航、应用、系统状态 | [设备驱动](../../../src/exfw/aw/device/android/driver.py) 中的 `AdbDriver` | 常用 self.device.click、find_element、slide、start_pkg。替换聚焦框用 replace_focused_text，指定输入框时用 set_text(text, obj=...)。stop_app 要求包名。 |
+| 滑动及坐标 | [手势](../../../src/exfw/aw/device/android/capabilities/gestures.py)、[设备类型](../../../src/exfw/aw/device/types.py) | Direction 表示手指移动方向。连续滑动传 times，interval 为秒。 |
+| UI、模板等待 | [公共等待器](../../../src/exfw/aw/verify/common_verify.py) 中的 `CommonWaiter` | 可按需构造 CommonWaiter(self.device)，等待返回布尔值，需要验证时写 assert。 |
+| 遮挡识别 | [弹窗与图像识别](../../../src/exfw/aw/popup) | 识别与处理是不同动作，先查看模型策略。 |
+| 日志 | [日志采集](../../../src/exfw/aw/logcat) | 检查模型是否已经采集。只读取本次触发后的数据，区分采集失败和未匹配，不随意清空系统日志。 |
+| 采集、键盘 | [Trace](../../../src/exfw/aw/trace)、[键盘](../../../src/exfw/aw/keyboard) | 先检查模型插件、资源和注入对象。 |
+| 运行期 AI | [运行期 AI](../../../src/exfw/aw/ai/README.md) | 仅用户明确需要在脚本运行中使用 AI 时考虑。与开发时的 MCP 探索相互独立。 |
 
 ## 结构化控件查询
 

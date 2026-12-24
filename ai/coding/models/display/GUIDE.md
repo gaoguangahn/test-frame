@@ -1,10 +1,10 @@
 # 显示模型用例
 
-亮度、显示模式、环境光和显示参数测试使用 [DisplayCase](../../../../../src/exfw/models/display/base_case.py)。上级 conftest.py 加载 exfw.pytest_framework.plugin。测试床按 main 或唯一设备选取。见 [模型配置与命令](../../../../../src/exfw/models/display/README.md)。
+亮度、显示模式、环境光和显示参数测试使用 [DisplayCase](../../../../src/exfw/models/display/base_case.py)。上级 conftest.py 加载 exfw.pytest_framework.plugin。测试床按 main 或唯一设备选取。见 [模型配置与命令](../../../../src/exfw/models/display/README.md)。
 
 ## 探索前需要确认的信息
 
-按用例选择核实的内容，例如设置项名称与所属页面、开关与标题的对应关系、滑轨可操作区域、用于断言的状态特征。导航到显示设置或查选项入口时，参考[系统设置的显示入口](../../../exploration/apps/com.android.settings/display.md)。
+按用例选择核实的内容，例如设置项名称与所属页面、开关与标题的对应关系、滑轨可操作区域、用于断言的状态特征。涉及系统设置时，从[系统设置索引](../../../knowledge/apps/com.android.settings/INDEX.md)选当前场景。
 
 ## 编写用例
 

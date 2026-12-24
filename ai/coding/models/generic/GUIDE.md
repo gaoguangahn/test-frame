@@ -1,6 +1,6 @@
 # 通用设备用例
 
-普通 Android 操作、多设备协作和应用日志检查使用 [GenericCase](../../../../../src/exfw/models/generic/base_case.py)。上级 conftest.py 加载 exfw.pytest_framework.plugin，设备由项目测试床提供。只分析已有日志文件、无需手机时，直接用 pytest 或 BaseTestCase。
+普通 Android 操作、多设备协作和应用日志检查使用 [GenericCase](../../../../src/exfw/models/generic/base_case.py)。上级 conftest.py 加载 exfw.pytest_framework.plugin，设备由项目测试床提供。只分析已有日志文件、无需手机时，直接用 pytest 或 BaseTestCase。
 
 ## 探索前需要确认的信息
 
@@ -8,7 +8,7 @@
 
 ## 编写用例
 
-优先直接调用能满足需求的 AW 方法。定位按[控件与坐标选择原则](../../../shared/locators.md)处理。已有可靠做法时，不为假设中的失败预写多套定位、重试或降级逻辑。
+优先直接调用能满足需求的 AW 方法。定位按[控件与坐标选择原则](../../../guides/locators.md)处理。已有可靠做法时，不为假设中的失败预写多套定位、重试或降级逻辑。
 
 - self.device 是 main 或唯一的 AdbDriver。多机用 self.devices["角色名"]。self.step("描述") 单独调用。self.ai 是可选的运行期 AI，生成普通可回放脚本时优先使用确定性方法。
 - 使用 AW 的 `start_pkg`、`start_app`、`click`、`slide`、`back` 等驱动方法。动态模型的 `swipe`、`page_waiter`、`tracer` 和显示模型的 `display_logs` 由各自的模型提供。需要等待可使用 exfw.aw.verify.common_verify.CommonWaiter。先确认已进入目标页面，再进行断言。

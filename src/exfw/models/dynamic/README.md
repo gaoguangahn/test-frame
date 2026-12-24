@@ -46,7 +46,7 @@ class TestSettings(DynamicCase):
             self.device.start_pkg("com.android.settings")
 ```
 
-用例可以用 `self.step()` 记录步骤和截图，通过 `self.page_waiter` 检查页面。Trace 使用 `self.tracer.collect()` 包住需要测量的操作，命名和动作示例见 [动态模型用例规范](../../../../ai/knowledge/coding/models/dynamic/GUIDE.md)。
+用例可以用 `self.step()` 记录步骤和截图，通过 `self.page_waiter` 检查页面。Trace 使用 `self.tracer.collect()` 包住需要测量的操作，命名和动作示例见 [动态模型用例规范](../../../../ai/coding/models/dynamic/GUIDE.md)。
 
 ## 设备场景封装
 

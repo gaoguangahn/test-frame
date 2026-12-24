@@ -47,4 +47,4 @@ setup 或 call 失败且已有设备时尽量采集，teardown、收集错误和
 
 ## 排查结果
 
-已有失败产物时，按[调试诊断](../knowledge/debugging/diagnosis.md)读取异常、业务步骤和失败现场。
+已有失败产物时，按[调试诊断](diagnosis.md)读取异常、业务步骤和失败现场。

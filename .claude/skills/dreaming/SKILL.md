@@ -1,6 +1,6 @@
 ---
 name: dreaming
-description: 按用户指定范围复盘 EXFW 生成用例和真机调试的历史会话，提炼经验、审查脚本或起草团队知识更新。
+description: 按用户指定范围复盘 EXFW 生成用例和真机调试的历史会话，提炼经验、审查脚本或根据业务说明补充应用知识。
 ---
 
 读取并遵循仓库根目录的 `ai/skills/dreaming/SKILL.md`。需要历史对话时使用以下宿主入口。

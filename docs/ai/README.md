@@ -1,6 +1,6 @@
 # 在 EXFW 工作区生成和调试用例
 
-Codex 和 Claude Code 的项目入口共用 [generate-case](../../ai/skills/generate-case/SKILL.md) 和 [debug-case](../../ai/skills/debug-case/SKILL.md)。探索、脚本编写、调试和共享经验从[知识索引](../../ai/knowledge/INDEX.md)进入。
+Codex 和 Claude Code 的项目入口共用 [generate-case](../../ai/skills/generate-case/SKILL.md) 和 [debug-case](../../ai/skills/debug-case/SKILL.md)。按任务查[操作指南](../../ai/guides/exploration.md)、[编码规范](../../ai/coding/INDEX.md)和[团队经验](../../ai/knowledge/INDEX.md)。
 
 ## 首次使用
 
@@ -18,7 +18,7 @@ Codex 和 Claude Code 的项目入口共用 [generate-case](../../ai/skills/gene
 
 参数可直接传给 AW 的方法加入[注册清单](../../src/exfw/mcp/registry.py)。只读方法放 `QUERIES`，改变设备状态的动作放 `ACTIONS`。工具签名和默认值取自 AW，动作自动校验观察编号并刷新回执。
 
-需要转换坐标、处理定位或隐藏输入时，在[设备工具](../../src/exfw/mcp/device_tools.py)中适配并在[服务入口](../../src/exfw/mcp/server.py)注册。模型专属方法留给[脚本编码](../../ai/knowledge/coding/INDEX.md)。更新后重启 MCP，核对参数、执行与回执。
+需要转换坐标、处理定位或隐藏输入时，在[设备工具](../../src/exfw/mcp/device_tools.py)中适配并在[服务入口](../../src/exfw/mcp/server.py)注册。模型专属方法留给[脚本编码](../../ai/coding/INDEX.md)。更新后重启 MCP，核对参数、执行与回执。
 
 ## 可选的异步经验提炼
 
@@ -52,6 +52,10 @@ uv run --no-sync python ai/memory/replay.py run 1
 默认列出当前项目最近 20 个已识别的任务轮次，可用 `--limit 50` 调整。查找 Codex 的 sessions、archived_sessions 和 Claude Code 的 projects 历史，支持 CODEX_HOME 和 CLAUDE_CONFIG_DIR。每次 list 刷新本地 .ai-memory/replay-index.json，只存定位信息和摘要指纹。序号以最近一次列表为准，内容变化时重新列出。
 
 旧记录没有 Skill 标记时用 `list --all`，再用 `run 1 --skill debug-case --preview`（也可指定 generate-case）。预览无需密钥。去掉 --preview 后才会调用已启用的模型，结果只打印，允许重复试验，不写 pending 和 state。预览仍可能包含敏感内容，请勿直接分享。
+
+## 手动补充应用知识
+
+直接按[应用与场景写法](../../ai/skills/dreaming/references/organization.md#手工补充应用知识)编辑，或在授权的仓库中对 Dreaming 说「根据下面的业务介绍补充应用知识，更新应用目录和场景索引，给我看差异。仅使用这份材料。」可提供名称、别名、包名、用途、角色、页面入口及到达标志，按已知内容填写。
 
 ## 整理团队知识
 
