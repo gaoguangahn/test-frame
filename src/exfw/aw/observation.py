@@ -75,6 +75,16 @@ class Screen:
 def read_screen(device: AdbDriver, revision: int) -> Screen:
     return read_tree(device, revision)[0]
 
+
+def node_selector(node: etree._Element) -> dict[str, str]:
+    """提取节点自身可用的精确定位属性，密码值不参与展示或定位。"""
+    secure = node.get("password") == "true"
+    return {key: value for key, attr in (
+        ("className", "class"), ("resourceId", "resource-id"), ("description", "content-desc"),
+        ("text", "text"),
+    ) if (value := node.get(attr)) and (key != "text" or not secure)}
+
+
 def read_tree(device: AdbDriver, revision: int):
     """保留摘要与交互节点的对应关系，供同一轮观察按需查详情。"""
     package, activity = device.top_activity()
@@ -152,10 +162,7 @@ def _control(node: etree._Element, control_id: str, bounds: Bounds, states: tupl
         label = " / ".join(dict.fromkeys(child_labels.get(node, [])[:3])) or resource.rsplit("/", 1)[-1]
 
     parent_label = next((name for parent in node.iterancestors("node") if (name := _label(parent))), "")
-    selector = {key: value for key, attr in (
-        ("className", "class"), ("resourceId", "resource-id"), ("description", "content-desc"),
-        ("text", "text"),
-    ) if (value := node.get(attr)) and (key != "text" or not secure)}
+    selector = node_selector(node)
     value = node.get("text", "")[:120] if editable and not secure else ""
     role = node.get("class", "控件").rsplit(".", 1)[-1]
     row_label, row_id = _row_context(node, size)

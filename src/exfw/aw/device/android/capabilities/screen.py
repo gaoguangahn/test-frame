@@ -71,18 +71,28 @@ class _RecordingOutput:
 
 
 class ScreenCapability(AndroidCapability):
+    __case_api__ = "self.device.screen"
+
     def __init__(self, connection):
         super().__init__(connection)
         self._recordings: dict[subprocess.Popen, _RecordingOutput] = {}
 
     @property
     def scrcpy_path(self) -> str:
+        """录屏程序路径。
+
+        返回当前驱动使用的 scrcpy 路径，用于排查录屏环境。
+        """
         return str(
             Path(__file__).resolve().parents[1]
             / "resources/scrcpy-win64-v2.5/scrcpy.exe"
         )
 
     def close(self) -> None:
+        """释放录屏资源。
+
+        停止本实例管理的全部录屏；逐项记录清理异常，继续释放其他录屏。
+        """
         for process in tuple(self._recordings):
             try:
                 self.stop_snap(process)
@@ -114,11 +124,20 @@ class ScreenCapability(AndroidCapability):
             process.send_signal(signal.SIGINT)
 
     def get_screen_size(self) -> tuple[int, int]:
-        """获取当前方向下的设备坐标尺寸。"""
+        """获取当前屏幕尺寸。
+
+        返回当前方向下的 (宽, 高)，单位像素。
+        """
         return self.connection.refresh_screen_size()
 
     def screenshot(self, scale_factor: float = 1.0, *, max_side: int | None = None) -> np.ndarray:
-        """截图；max_side 按原图最长边限长且不放大，指定时优先于 scale_factor。"""
+        """获取屏幕截图。
+
+        返回 OpenCV BGR 数组，shape[:2] 顺序为高、宽。默认原图。
+        max_side 必须为正整数，指定后优先按最长边等比缩小，不放大原图；未指定时可用 scale_factor 缩放。
+        缩略图宽高为 w、h，设备宽高为 width、height 时，图中点 (x, y) 可用
+        (round(x * width / w), round(y * height / h)) 还原；已还原过的识别结果无需再换算。
+        """
         if max_side is not None and (type(max_side) is not int or max_side <= 0):
             raise InvalidArgumentError("max_side must be a positive integer")
 
@@ -154,7 +173,13 @@ class ScreenCapability(AndroidCapability):
         self, video_path: str, bit_rate: str = "4M", max_size: int = 1080,
         *, save_log: bool = False,
     ) -> subprocess.Popen:
-        """启动录屏并等待确认；save_log=True 时才保存视频旁的日志。"""
+        """手动启动录屏。
+
+        返回已确认启动的录屏进程，跨代码段录制时保存此进程并在 finally 中调用 stop_snap。
+
+        video_path 为电脑端 .mp4 或 .mkv 路径，bit_rate 指定码率，max_size 限制最长边像素。
+        save_log=True 在视频旁保存同名附加 .log 的日志。
+        """
         process = None
         output = None
         try:
@@ -222,7 +247,11 @@ class ScreenCapability(AndroidCapability):
             raise
 
     def stop_snap(self, record_proc: subprocess.Popen, timeout: float = 5) -> None:
-        """先发送 Ctrl+C 并等待封装完成；超时强制清理且报告失败。"""
+        """停止指定录屏。
+
+        record_proc 传 start_snap 返回的本实例录屏进程，建议在 finally 中调用。
+        timeout 为正常停止等待的正有限秒数；先发送 Ctrl+C 并等待封装，超时强制清理且报告失败。
+        """
         if record_proc is None:
             return
         if isinstance(timeout, bool) or not isinstance(timeout, (int, float)) or not math.isfinite(timeout) or timeout <= 0:
@@ -267,7 +296,15 @@ class ScreenCapability(AndroidCapability):
         timeout: float = 5,
         *, save_log: bool = False,
     ):
-        """录屏上下文管理器"""
+        """在代码块内录屏。
+
+        用 with device.recording(str(path), save_log=True): 包围待录操作，进入时启动，
+        退出时自动停止并等待封装；timeout 为停止等待秒数。
+        启动失败或未确认正常结束时检查异常和日志。
+
+        video_path 为电脑端 .mp4 或 .mkv 路径，bit_rate 指定码率，max_size 限制最长边像素。
+        save_log=True 在视频旁保存同名附加 .log 的日志。
+        """
         proc = self.start_snap(
             video_path=video_path, bit_rate=bit_rate, max_size=max_size, save_log=save_log
         )

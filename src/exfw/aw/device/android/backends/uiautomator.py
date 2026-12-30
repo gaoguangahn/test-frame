@@ -15,11 +15,11 @@ from uiautomator2.exceptions import (
 )
 
 from ...errors import DeviceUnavailableError, U2ServiceError
-from .adb import AdbBackend
+from ..adb import AdbCommands
 
 
 class UiAutomatorBackend:
-    def __init__(self, serial: str, adb: AdbBackend, logger: Logger):
+    def __init__(self, serial: str, adb: AdbCommands, logger: Logger):
         self.serial = serial
         self.adb = adb
         self.logger = logger

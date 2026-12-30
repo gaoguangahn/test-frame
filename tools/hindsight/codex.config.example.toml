@@ -1,0 +1,6 @@
+# 手动合并片段；本文件不会被 Codex 自动读取。
+# 明确选择接入后再改为 true；保留工程现有设备 MCP 表。
+[mcp_servers.hindsight]
+url = "http://127.0.0.1:18888/mcp/exfw-pilot/"
+enabled = false
+enabled_tools = ["recall", "retain"]

@@ -14,6 +14,8 @@ import requests
 class OcrResult:
     """单条 OCR 识别结果。"""
 
+    __case_api__ = "result"
+
     text: str
     score: float
     left: float
@@ -23,17 +25,25 @@ class OcrResult:
 
     @property
     def center_x(self) -> float:
-        """文本区域中心点 X 坐标。"""
+        """文本中心横坐标。
+
+        返回识别区域中心 x 像素值，已按输入缩放比例还原至设备原图。
+        """
         return (self.left + self.right) / 2
 
     @property
     def center_y(self) -> float:
-        """文本区域中心点 Y 坐标。"""
+        """文本中心纵坐标。
+
+        返回识别区域中心 y 像素值，已按输入缩放比例还原至设备原图，配合 center_x 使用。
+        """
         return (self.top + self.bottom) / 2
 
 
 class OcrRecognizer:
     """OCR 识别与文字坐标定位能力。"""
+
+    __case_api__ = "OcrRecognizer"
 
     OCR_SERVER_URL = "http://10.163.75.254:5555/predict"
 
@@ -43,16 +53,12 @@ class OcrRecognizer:
     def recognize(
         cls, image: np.ndarray, *, scale_factor: float = 1.0, timeout: float = 10
     ) -> list[OcrResult]:
-        """
-        识别 OpenCV 图片中的全部文字。
+        """识别全部文字。
 
-        Args:
-            image: OpenCV 图片，通常是 BGR 格式的 numpy.ndarray。
-            scale_factor: 图片相对原始设备截图的缩放比例。
-            timeout: OCR 服务请求超时时间，单位秒。
-
-        Returns:
-            返回已还原至原始设备坐标系的 OCR 结果列表。
+        image 为 OpenCV 数组，通常为 BGR 图片；使用前确认测试环境允许向 OCR 服务发送截图。
+        scale_factor 是输入图相对设备原图的正缩放比例，结果坐标已还原到设备原图。
+        timeout 为服务请求超时秒数，返回 OcrResult 列表，适合读取多处文本或比较候选。
+        空图、编码失败、服务请求失败或无有效结果时返回空列表。
         """
 
         if image is None or not isinstance(image, np.ndarray) or image.size == 0:
@@ -116,18 +122,14 @@ class OcrRecognizer:
         score_threshold: float = 0.85,
         timeout: float = 10,
     ) -> OcrResult | None:
-        """
-        在 OpenCV 图片中查找目标文字，返回置信度最高的结果。
+        """查找指定文字。
 
-        Args:
-            text: 要查找的目标文本。
-            image: OpenCV 图片。
-            scale_factor: 图片相对设备原图的缩放比例。
-            match_mode:
-                - exact：OCR 文本与目标文本完全一致；
-                - contains：OCR 文本包含目标文本。
-            score_threshold: OCR 文本的最低置信度。
-            timeout: OCR 请求超时时间，单位秒。
+        image 为 OpenCV 数组，使用前确认测试环境允许向 OCR 服务发送截图。
+        scale_factor 是输入图相对设备原图的正缩放比例，timeout 为服务请求超时秒数。
+        match_mode 为 exact 完全一致或 contains 包含目标文本；返回达到 score_threshold
+        的最高置信度 OcrResult，未找到返回 None。坐标已按输入缩放比例还原到设备原图。
+        例如 result = OcrRecognizer.locate_text("下一步", image=device.screenshot())，
+        确认 result 非 None 后用 device.click(point=(round(result.center_x), round(result.center_y)))。
         """
 
         target_text = text.strip()

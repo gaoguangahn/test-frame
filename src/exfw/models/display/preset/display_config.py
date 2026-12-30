@@ -53,11 +53,22 @@ class DisplayConfig:
         return nodes[0]
 
     def get_parameter(self, remote_path: str, name: str) -> str:
+        """读取 XML 参数。
+
+        从设备绝对路径 remote_path 按名称 name 读取唯一参数文本并去除两端空白。
+        支持 <ManualMode>...</ManualMode> 或 <param name="IntervalTime">...</param>。
+        参数缺失或重复时抛 OperationError，name 须为非空字符串。
+        """
         return (self._parameter(self._read_tree(remote_path), name).text or "").strip()
 
     def find_lcd_config(self, *, directory: str = "/product_h/etc/xml/lcd",
                         prefix: str = "LABCConfig_160") -> str:
-        """匹配唯一配置文件；多个候选时要求调用方指定，避免选错产品配置。"""
+        """找到设备端配置文件。
+
+        按设备绝对目录 directory 和文件名前缀 prefix 查找唯一 .xml LCD 配置，
+        返回设备路径。候选不唯一时抛 OperationError，调用方须明确目标文件路径。
+        prefix 不得包含斜杠或 NUL。
+        """
         self._path(directory)
         if not isinstance(prefix, str) or not prefix or "/" in prefix or "\x00" in prefix:
             raise InvalidArgumentError("prefix must be a filename prefix")
@@ -68,7 +79,13 @@ class DisplayConfig:
         return f"{directory.rstrip('/')}/{candidates[0]}"
 
     def update_parameters(self, remote_path: str, values: Mapping[str, str | int | float]) -> None:
-        """修改已有参数并保存首次修改前的原文件，close()/restore() 恢复原内容。"""
+        """修改配置参数。
+
+        values 为已有参数名到字符串或有限数值的非空字典，不接受布尔值。
+        修改前须有目标文件读写权限。首次修改前保存完整原文件，适合跨步骤生效的修改。
+        remote_path 必须为设备绝对路径，写后读回校验；失败时尝试恢复。
+        配置写入不代表算法已生效，需要按设备要求加载并核对显示日志或实测。
+        """
         if not isinstance(values, Mapping) or not values:
             raise InvalidArgumentError("values must be a nonempty parameter mapping")
         tree = self._read_tree(remote_path)
@@ -101,6 +118,11 @@ class DisplayConfig:
             self._shell(f"rm -f {shlex.quote(uploaded)}")
 
     def restore(self, remote_path: str | None = None) -> None:
+        """还原原始配置。
+
+        传 remote_path 还原单个文件，省略时还原全部已备份文件。没有备份的文件跳过。
+        恢复失败汇总为 ExceptionGroup，成功后移除备份记录。
+        """
         paths = [remote_path] if remote_path is not None else list(reversed(self._backups))
         errors = []
         for path in paths:
@@ -118,6 +140,12 @@ class DisplayConfig:
 
     @contextmanager
     def temporary_parameters(self, remote_path: str, values: Mapping[str, str | int | float]):
+        """在代码块内临时修改配置。
+
+        进入 with 后写入 values，返回当前管理器，退出时恢复完整原文件，包括异常退出。
+        同一路径已有未恢复修改时不能再次开启临时修改。参数、权限与生效约束同
+        update_parameters；读回仅验证文件内容，算法生效仍需日志或实测确认。
+        """
         if remote_path in self._backups:
             raise OperationError("configuration already has an active modification")
         try:
@@ -127,4 +155,9 @@ class DisplayConfig:
             self.restore(remote_path)
 
     def close(self) -> None:
+        """关闭配置管理器。
+
+        恢复管理器持有的全部文件修改，显示模型在用例结束时自动调用。
+        不负责恢复亮度等设备设置，也不保证算法自动重新加载文件。
+        """
         self.restore()

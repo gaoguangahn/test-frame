@@ -22,8 +22,8 @@
             return self.device.exists(text="首页")
 
     class TestLogin(ReplayCase):
-        def test_login(self, primary_device):
-            actions = UiActions(primary_device)
+        def test_login(self, devices):
+            actions = UiActions(devices["main"])
             actions.click_login()
             actions.check_home()
 """

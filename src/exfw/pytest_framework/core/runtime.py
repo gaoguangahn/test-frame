@@ -1,8 +1,8 @@
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 import pytest
 
@@ -28,9 +28,10 @@ class RunConfig:
     testbed_name: str | None
     device_specs: tuple[DeviceSpec, ...]
     output_dir: Path
-    project_config: dict[str, Any] = field(default_factory=dict)
+    task_name: str | None = None
     rounds: int | None = None
     task_id: str = ""
+    artifact_layout: str = "case"
 
     @property
     def project_root(self) -> Path:

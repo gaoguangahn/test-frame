@@ -1,21 +1,28 @@
 """动态 runner 的子进程事件，仅用于运行时通信。"""
 import json
+import logging
 import os
 from pathlib import Path
+
 import pytest
+
 from exfw.pytest_framework.core.runtime import EXFW_CURRENT_ROUND_KEY, EXFW_RUN_CONFIG_KEY
 
 
 def _emit(event, **fields):
     path = os.environ.get("EXFW_PROGRESS_FILE")
-    if path:
+    if not path:
+        return
+    try:
         with Path(path).open("a", encoding="utf-8") as stream:
             stream.write(json.dumps({"event": event, **fields}, ensure_ascii=True) + "\n")
+    except (OSError, TypeError, ValueError, RecursionError) as error:
+        logging.getLogger("exfw.dynamic.progress").warning("进度事件写入失败：%s", error)
 
 
 @pytest.hookimpl(trylast=True)
 def pytest_collection_finish(session):
-    if session.config.option.collectonly:
+    if EXFW_RUN_CONFIG_KEY not in session.config.stash:
         return
     rounds = session.config.stash[EXFW_RUN_CONFIG_KEY].rounds or 1
     _emit("collected", total=len(session.items) * rounds, per_round=len(session.items), rounds=rounds)

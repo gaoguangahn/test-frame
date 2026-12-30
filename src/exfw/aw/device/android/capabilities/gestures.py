@@ -58,10 +58,13 @@ class GesturesCapability(AndroidCapability):
     def touch_path(
         self, segments: Sequence[TouchSegment], *, interval: float = 0.01
     ) -> None:
-        """像素坐标轨迹；每段为 (start, end, seconds)，同点表示停留。
+        """单指连续触摸。
 
-        整条轨迹只按下一次并在结束时抬起。时间按单调时钟控制，
-        插值间隔不含 RPC 延迟，不保证实验室级的精确时序。
+        segments 每段为 (起点, 终点, 持续秒数)，使用当前屏幕像素坐标。
+        相邻段首尾相接，起终点相同表示停留。全程只按下一次，结束或失败时抬起。
+        interval 是目标发送间隔秒数，实际时序受调度和 RPC 延迟影响。
+        例如 device.touch_path([((200, 800), (200, 800), 0.8), ((200, 800), (200, 300), 0.5)])。
+        时间按单调时钟控制，插值间隔不包含 RPC 延迟，不保证实验室级精确时序。
         """
         path = self._segments(segments)
         interval = self._positive(interval, "interval")
@@ -105,10 +108,11 @@ class GesturesCapability(AndroidCapability):
     def multi_touch(
         self, paths: Sequence[tuple[Point, Point]], *, duration: float = 0.5
     ) -> None:
-        """同步执行每根手指的直线轨迹；当前 UIAutomator 后端支持两指。
+        """双指同步直线移动。
 
-        paths 为 [(start1, end1), (start2, end2)]；不分解成独立单指操作。
-        任意数量触点及多段轨迹需要手机端支持，当前明确拒绝。
+        paths 必须包含两组 (起点, 终点)，使用当前屏幕像素坐标。
+        duration 为两指同步移动的秒数；可通过 get_screen_size() 获取当前宽高。
+        当前 UIAutomator 后端仅支持两指直线轨迹，不分解为独立单指操作，拒绝任意数量触点和多段轨迹。
         """
         if not isinstance(paths, (list, tuple)) or len(paths) != 2:
             raise InvalidArgumentError(
@@ -173,7 +177,14 @@ class GesturesCapability(AndroidCapability):
         percent: float = 80,
         duration: float = 0.5,
     ) -> None:
-        """两指向中心收拢；percent 为缩小外侧半径的百分比。"""
+        """双指收拢。
+
+        两指从外侧向中心移动，常用于缩小图片，例如 device.pinch_in(percent=80)。
+
+        center 是当前屏幕像素中心点，radius 是外侧半径像素数，省略时按屏幕自动计算。
+        percent 取值 (0, 100]，duration 单位秒；当前尺寸可通过 get_screen_size() 获取。
+        percent 表示缩小外侧半径的百分比。
+        """
         self._pinch(
             False, center=center, radius=radius, percent=percent, duration=duration
         )
@@ -186,7 +197,14 @@ class GesturesCapability(AndroidCapability):
         percent: float = 80,
         duration: float = 0.5,
     ) -> None:
-        """两指从中心附近展开至 radius；与 pinch_in 使用相反轨迹。"""
+        """双指展开。
+
+        两指由内向外移动，常用于放大图片，例如 device.pinch_out(center=(500, 600), radius=200)。
+
+        center 是当前屏幕像素中心点，radius 是外侧半径像素数，省略时按屏幕自动计算。
+        percent 取值 (0, 100]，duration 单位秒；当前尺寸可通过 get_screen_size() 获取。
+        由中心附近展开至 radius，使用 pinch_in 的相反轨迹。
+        """
         self._pinch(
             True, center=center, radius=radius, percent=percent, duration=duration
         )
@@ -196,7 +214,11 @@ class GesturesCapability(AndroidCapability):
         self.device.swipe(start[0], start[1], end[0], end[1], steps=steps)
 
     def drag(self, start, end, duration: float):
-        """拖动"""
+        """拖动控件。
+
+        从 start 拖到 end，两点可用像素或屏幕比例 0 <= v < 1，duration 为持续秒数。
+        例如 device.drag(start=(0.2, 0.5), end=(0.6, 0.5), duration=0.4)。
+        """
         if not (
             isinstance(start, (list, tuple))
             and isinstance(end, (list, tuple))
@@ -217,7 +239,14 @@ class GesturesCapability(AndroidCapability):
         times: int = 1,
         interval: float = 1.0,
     ):
-        """解析滑动参数并按指定次数执行手势。"""
+        """按方向或起止点滑动。
+
+        传 direction 或同时传 start 和 end，方向优先。Direction 表示手指方向，
+        支持 UP、DOWN、LEFT、RIGHT、DOWN_SLIGHT，从 exfw.aw.device 导入。
+        steps 是单次手势步数，times 是正整数次数，interval 是组内间隔秒数，末次后不额外等待。
+        起止点可用像素或屏幕比例 0 <= v < 1；像素值按当前屏幕调整。
+        例如 device.slide(direction=Direction.UP, times=3)。
+        """
 
         if times <= 0:
             raise InvalidArgumentError("slide times must be greater than 0")

@@ -7,6 +7,18 @@ from exfw.aw.device import AdbDriver, DeviceType
 
 
 class DeviceSession:
+    # 只有已实现连接的驱动可用于测试床。
+    _drivers_by_type = {DeviceType.ADB: AdbDriver}
+
+    @classmethod
+    def driver_type(cls, name: str) -> DeviceType:
+        normalized = name.strip().lower()
+        for kind in cls._drivers_by_type:
+            if kind.value == normalized:
+                return kind
+        supported = ", ".join(kind.value for kind in cls._drivers_by_type)
+        raise ValueError(f"不支持的设备驱动类型：{name!r}；当前支持：{supported}")
+
     def __init__(self, logger: Logger | None = None):
         self.logger = logger or logging.getLogger("exfw.DeviceSession")
         self._drivers: dict[str, AdbDriver] = {}
@@ -21,10 +33,11 @@ class DeviceSession:
     ) -> AdbDriver:
         if not serial:
             raise ValueError("serial 不能为空")
-        if device_type != DeviceType.ADB:
+        driver = self._drivers_by_type.get(device_type)
+        if driver is None:
             raise ValueError(f"不支持的设备类型: {device_type}")
         if serial not in self._drivers:
-            self._drivers[serial] = AdbDriver.connect(
+            self._drivers[serial] = driver.connect(
                 serial=serial, model=model, logger=self.logger,
             )
         self.logger.info("设备连接成功: %s / %s", name or serial, serial)

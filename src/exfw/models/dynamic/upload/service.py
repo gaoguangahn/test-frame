@@ -1,14 +1,27 @@
 """动态模型 v3 上传。按设备提交最终用例和轮次，整批结束后冻结报告。"""
-from pathlib import PureWindowsPath
+import configparser
 from datetime import datetime, timezone
+from pathlib import Path, PureWindowsPath
 from urllib.parse import quote
 from uuid import uuid4
 
 import requests
+from pydantic import AnyHttpUrl, TypeAdapter
 from requests.adapters import HTTPAdapter
 from urllib3.util.retry import Retry
 
-from .. import server_config
+
+def load_server_url() -> str:
+    """启动前读取报告服务地址，不发起网络请求。"""
+    path = Path(__file__).with_name("server.ini")
+    config = configparser.ConfigParser(interpolation=None)
+    try:
+        with path.open(encoding="utf-8-sig") as source:
+            config.read_file(source)
+        url = TypeAdapter(AnyHttpUrl).validate_python(config.get("server", "url"))
+    except (configparser.Error, ValueError) as error:
+        raise ValueError(f"{path} 的 [server] url 必须是有效的 HTTP 或 HTTPS 服务根地址") from error
+    return str(url).rstrip("/")
 
 
 def timestamp(seconds):
@@ -24,10 +37,20 @@ def new_task(model, name, started_at, task_id=None, *, result_dir=None):
 
 def _log_files(entries):
     """日志采集条目中的 name 是采集器名，path 的末段才是实际文件名。"""
-    return [dict(name=PureWindowsPath(item["path"]).name if item.get("path") else None,
-                 type=item.get("name"), stage=item.get("stage"),
-                 available=bool(item.get("path")) and item.get("status") == "completed")
+    return [dict(name=PureWindowsPath(item["path"]).name, type=item["name"], stage=item["stage"], available=True)
             for item in entries]
+
+
+def _capture_status(capture, enabled, case):
+    """仅在 v3 请求中转换协议要求的采集状态。"""
+    if not enabled:
+        return "disabled"
+    files = capture.get("logs") or capture.get("traces")
+    if capture.get("errors"):
+        return "partial" if files else "failed"
+    if not files and case and (case.failure or {}).get("phase") == "setup":
+        return "not_run"
+    return "completed"
 
 
 def _results(rows, kind):
@@ -43,10 +66,11 @@ def _results(rows, kind):
 
 
 class ReportClient:
-    def __init__(self):
+    def __init__(self, server_url: str, *, capture_enabled: bool = True):
+        self.capture_enabled = capture_enabled
         self.base = None
         self.sent = set()
-        self.url = server_config.REPORT_SERVER_URL.rstrip("/") + "/api/v3"
+        self.url = server_url + "/api/v3"
         self.http = requests.Session()
         # 同一任务下 PUT 重试使用完全相同的正文，业务校验错误不重试。
         adapter = HTTPAdapter(max_retries=Retry(total=2, backoff_factor=0.3, allowed_methods={"PUT"},
@@ -90,25 +114,28 @@ class ReportClient:
             return
         target = f"{self.base}/rounds/{number}"
         capture = state.get("capture", {})
-        body = dict(round=number, capture_status=capture.get("status", "unknown"),
-                    analysis_status=state.get("analysis", {}).get("status", "not_run"),
-                    log_result=_results(logs, "log"))
+        body: dict = dict(
+            round=number, capture_status=_capture_status(capture, self.capture_enabled, case),
+            analysis_status=state.get("analysis", {}).get("status", "not_run"),
+            logs=_log_files(capture.get("logs", [])), log_result=_results(logs, "log"),
+        )
         if case is None:
-            body["logs"] = _log_files(capture.get("items", []))
             self.put(target + "/logs", body)
         else:
             ext = case.extensions.get("dynamic_model", {})
             body.update(case_name=case.case_name, case_id=case.case_id, status=case.outcome,
                         failure=case.failure, started_at=timestamp(case.started_at),
                         finished_at=timestamp(case.stopped_at), action_stats=ext.get("action_stats"),
-                        trace_result=_results(traces, "trace"), logs=_log_files(ext.get("logs", [])),
-                        traces=[dict(name=t["name"], scene=t.get("description") or "",
-                                     available=t.get("available", False)) for t in ext.get("traces", [])])
+                        trace_result=_results(traces, "trace"),
+                        traces=[dict(name=t["name"], scene=t.get("description") or "", available=True)
+                                for t in capture.get("traces", [])])
             self.put(target + "/cases/" + quote(case.case_name, safe=""), body)
         mark(*key)
         self.sent.add(key)
 
     def finish_device(self, session, parsed, mark):
+        if not self.base:
+            raise RuntimeError("报告设备尚未注册")
         if parsed is not None and parsed.local_run_id != session.extensions["dynamic_model"]["local_run_id"]:
             raise ValueError("解析结果与会话不匹配")
         complete = session.exitstatus in (0, 1)

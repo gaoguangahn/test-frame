@@ -1,23 +1,61 @@
 from __future__ import annotations
 
 import logging
+import re
+import time
 
 import pytest
 
-from exfw.models.dynamic.capture.time_sync import (
-    capture_android_device_time_context,
-)
-from exfw.pytest_framework.core.runtime import DeviceSpec
+from exfw.aw.device import AdbCommands
 from exfw.pytest_framework.core.time_context import (
     CaseTimeContext,
     set_case_time_context,
 )
 
+from ...capture.service import DynamicModelCaptureService
+
+DEVICE_REALTIME_ESTIMATED = "device_realtime_estimated"
+
+
+def capture_android_device_time_context(adb: AdbCommands) -> CaseTimeContext:
+    """采样一次 Android 设备 wall-clock 和 PC wall-clock 的 offset。
+
+    该函数只在用例开始时调用一次，后续用 PC 时间加 offset 估算设备时间，
+    避免每个 step/trace start/stop 都访问 ADB。
+    """
+
+    pc_before = time.time()
+    device_time = _read_android_realtime(adb)
+    pc_after = time.time()
+
+    pc_mid = (pc_before + pc_after) / 2
+    offset_seconds = device_time - pc_mid
+
+    return CaseTimeContext(
+        time_source=DEVICE_REALTIME_ESTIMATED,
+        offset_seconds=offset_seconds,
+        device_serial=adb.serial,
+    )
+
+
+def _read_android_realtime(adb: AdbCommands) -> float:
+    output = adb.shell_checked("date +%s.%N", timeout=5).strip()
+
+    match = re.search(r"(\d+)(?:\.(\d+))?", output)
+    if not match:
+        raise RuntimeError(f"无法解析设备时间输出：serial={adb.serial}, output={output!r}")
+
+    seconds = int(match.group(1))
+    fraction = match.group(2) or "0"
+    fraction = fraction[:9].ljust(9, "0")
+
+    return seconds + int(fraction) / 1_000_000_000
+
 
 @pytest.fixture(scope="function")
 def dynamic_case_time_context(
     request: pytest.FixtureRequest,
-    device_specs: tuple[DeviceSpec, ...],
+    dynamic_capture_service: DynamicModelCaptureService | None,
 ) -> CaseTimeContext | None:
     """动态模型用例的设备时间上下文。
 
@@ -26,26 +64,18 @@ def dynamic_case_time_context(
     started_at / stopped_at / steps.timestamp。
     """
 
-    main_device = _get_main_device(device_specs)
+    if dynamic_capture_service is None:
+        return None
+    adb = dynamic_capture_service.adb
 
     try:
-        context = capture_android_device_time_context(main_device.serial)
+        context = capture_android_device_time_context(adb)
     except Exception:
         logging.getLogger("exfw.dynamic_model.time_sync").exception(
             "动态模型设备时间同步失败，当前用例继续使用 PC 时间：serial=%s",
-            main_device.serial,
+            adb.serial,
         )
         return None
 
     set_case_time_context(request.node, context)
     return context
-
-
-def _get_main_device(device_specs: tuple[DeviceSpec, ...]) -> DeviceSpec:
-    main_device = device_specs[0]
-
-    for spec in device_specs:
-        if spec.name == "main":
-            return spec
-
-    return main_device

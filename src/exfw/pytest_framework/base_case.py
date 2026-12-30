@@ -18,7 +18,7 @@ class BaseTestCase:
     output_dir: Path
 
     # 当前用例上下文
-    current_round: int
+    current_round: int | None
     case_artifacts: CaseArtifacts
     test_logger: logging.Logger
 
@@ -28,7 +28,7 @@ class BaseTestCase:
         run_config: RunConfig,
         testbed_name: str | None,
         output_dir: Path,
-        current_round: int,
+        current_round: int | None,
         case_artifacts: CaseArtifacts,
         test_logger: logging.Logger,
     ) -> None:

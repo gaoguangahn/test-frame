@@ -4,6 +4,7 @@ import logging
 import pytest
 
 from exfw.pytest_framework.core.failure import summary
+from exfw.pytest_framework.core.time_context import CASE_TIME_CONTEXT_ATTR
 from exfw.pytest_framework.core.logging_setup import failure_logger
 from exfw.pytest_framework.core.runtime import EXFW_CURRENT_ROUND_KEY
 from exfw.pytest_framework.result.store import SESSION_RESULT_KEY
@@ -15,7 +16,13 @@ logger = logging.getLogger("exfw.case")
 def pytest_runtest_protocol(item: pytest.Item) -> None:
     # 多轮调度会重用同一 item，不能把上一轮步骤带入下一轮。
     item._exfw_steps = []
-    logger.info("[CASE] 第 %s 轮 %s", item.config.stash.get(EXFW_CURRENT_ROUND_KEY, 1), item.nodeid)
+    if hasattr(item, CASE_TIME_CONTEXT_ATTR):
+        delattr(item, CASE_TIME_CONTEXT_ATTR)
+    number = item.config.stash.get(EXFW_CURRENT_ROUND_KEY, None)
+    if number is None:
+        logger.info("[CASE] %s", item.nodeid)
+    else:
+        logger.info("[CASE] 第 %s 轮 %s", number, item.nodeid)
 
 
 @pytest.hookimpl(tryfirst=True)

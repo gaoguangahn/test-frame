@@ -1,0 +1,49 @@
+# 空白名单
+# white_list: []
+
+
+# 海外应用白名单
+# white_list:
+#   - com.lemon.lvoverseas
+#   - com.twitter.android
+#   - com.instagram.android
+#   - com.google.android.gm
+#   - com.facebook.orca
+#   - com.lazada.android
+#   - com.zzkko
+#   - com.truecaller
+#   - com.alibaba.aliexpresshd
+#   - com.whatsapp
+#   - com.kwai.kuaishou.video.live
+#   - com.android.chrome
+#   - com.zhiliaoapp.musically
+#   - com.vkontakte.android
+#   - com.android.settings
+#   - com.hihonor.appmarket
+#   - com.hihonor.health
+#   - com.hihonor.magichome
+
+# 国内应用白名单
+white_list:
+  - tv.danmaku.bili
+  - com.sina.weibo
+  - com.android.settings
+  - com.hihonor.appmarket
+  - com.hihonor.health
+  - com.hihonor.magichome
+  - com.ss.android.ugc.aweme
+  - com.jingdong.app.mall
+  - com.sankuai.meituan
+  - com.eg.android.AlipayGphone
+  - com.hihonor.notepad
+  - com.taobao.taobao
+  - com.tencent.qqmusic
+  - com.ss.android.ugc.aweme.lite
+  - com.google.android.googlequicksearchbox
+  - com.smile.gifmaker
+  - com.xunmeng.pinduoduo
+  - com.tencent.mobileqq
+  - com.hihonor.android.thememanager
+  - com.hihonor.wallet
+  - com.tencent.mm
+  - com.xingin.xhs

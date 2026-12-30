@@ -6,7 +6,9 @@ import math
 from pathlib import Path
 import sys
 
-from exfw.project_config import find_project_config, load_project_config
+from pydantic import Field
+
+from exfw.project_config import ConfigModel, DirectoryName, NonBlank, ProjectConfig, find_project_config, load_project_config
 from .compilation import COMPILATION_TIMEOUT
 from .service import prepare_device
 
@@ -18,27 +20,30 @@ def _positive_timeout(value: str) -> float:
     return timeout
 
 
+class PresetDevice(ConfigModel, frozen=True):
+    name: NonBlank
+    serial: NonBlank
+    driver: NonBlank | None = None
+    model: NonBlank | None = None
+
+
+class PresetBed(ConfigModel, frozen=True):
+    devices: list[PresetDevice] = Field(min_length=1)
+
+
+class PresetProject(ProjectConfig, frozen=True):
+    testbeds: dict[DirectoryName, PresetBed] = Field(min_length=1)
+
+
 def load_main_serials(config_path: Path) -> list[str]:
-    """Read only the configuration needed to select main phones."""
-    config = load_project_config(config_path)
-    testbeds = config.get("testbeds")
-    if not isinstance(testbeds, dict) or not testbeds:
-        raise ValueError("testbeds 必须是非空映射对象。")
+    """预置只用设备角色和序列号，按测试床顺序对主设备去重。"""
+    config = load_project_config(config_path, PresetProject)
     serials = []
-    for name, bed in testbeds.items():
-        if not isinstance(bed, dict):
-            raise ValueError(f"testbed {name}: 必须是映射对象。")
-        devices = bed.get("devices")
-        if not isinstance(devices, list) or not devices or any(not isinstance(device, dict) for device in devices):
-            raise ValueError(f"testbed {name}: devices 必须是非空设备列表。")
-        mains = [device for device in devices if device.get("name") == "main"]
-        if not mains:
-            raise ValueError(f"testbed {name}: 缺少 main 设备。")
-        for device in mains:
-            serial = device.get("serial")
-            if not isinstance(serial, str) or not serial.strip():
-                raise ValueError(f"testbed {name}: main serial 必须是非空字符串。")
-            serials.append(serial.strip())
+    for name, bed in config.testbeds.items():
+        mains = [device.serial for device in bed.devices if device.name == "main"]
+        if len(mains) != 1:
+            raise ValueError(f"testbeds.{name}.devices 必须包含一个 main 设备")
+        serials.append(mains[0])
     return list(dict.fromkeys(serials))
 
 

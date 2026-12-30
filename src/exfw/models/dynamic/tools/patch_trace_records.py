@@ -7,8 +7,11 @@ import re
 import shutil
 import subprocess
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from dataclasses import dataclass
+from dataclasses import dataclass, fields
 from pathlib import Path
+
+from exfw.models.dynamic.result.models import capture_manifest
+from exfw.models.dynamic.result.reader import discover_sessions, iter_session_cases, load_session_result
 
 
 # trace ts 通常对应 BOOTTIME。
@@ -241,6 +244,8 @@ def discover_trace_record_files(task_dir: Path) -> list[Path]:
     """发现设备子任务的 session_result.json。"""
     if task_dir.is_file() and task_dir.name == "session_result.json":
         return [task_dir]
+    if (task_dir / "task_result.json").is_file():
+        return [task.task_dir / "session_result.json" for task in discover_sessions(task_dir)]
     if task_dir.is_dir():
         return sorted(task_dir.rglob("session_result.json"))
     return []
@@ -259,8 +264,8 @@ def patch_trace_records_file(
     print(f"处理 Trace 记录：{records_file}")
 
     try:
-        data = json.loads(records_file.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError) as error:
+        data = load_session_result(records_file.parent)
+    except (OSError, ValueError) as error:
         print(f"  读取失败：{error}")
         return {"total": 0, "patched": 0, "missing": 0, "failed": 1}
 
@@ -269,14 +274,9 @@ def patch_trace_records_file(
         return {"total": 0, "patched": 0, "missing": 0, "failed": 1}
 
     traces = []
-    for round_data in data["rounds"]:
-        if not isinstance(round_data, dict):
-            continue
-        for case in round_data.get("cases", []):
-            if not isinstance(case, dict):
-                continue
-            dynamic = (case.get("extensions") or {}).get("dynamic_model") or {}
-            traces.extend(item for item in dynamic.get("traces", []) if isinstance(item, dict))
+    for case in iter_session_cases(data):
+        dynamic = (case.get("extensions") or {}).get("dynamic_model") or {}
+        traces.extend(capture_manifest(dynamic).get("traces", []))
     total, patched, missing, failed = 0, 0, 0, 0
     root = records_file.parent.resolve()
     jobs: list[tuple[int, dict, str, Path]] = []
@@ -480,13 +480,8 @@ def _query_trace_bounds_with_perfetto_api(
             "trace 可能缺少 BOOTTIME + REALTIME 时钟映射。"
         )
 
-    return TraceBounds(
-        start_boottime_ns=int(row.start_boottime_ns),
-        end_boottime_ns=int(row.end_boottime_ns),
-        start_realtime_ns=int(row.start_realtime_ns),
-        end_realtime_ns=int(row.end_realtime_ns),
-        duration_ns=int(row.duration_ns),
-    )
+    # SQL 列名与 TraceBounds 字段一致，Perfetto 在查询时动态生成这些属性。
+    return TraceBounds(**{f.name: int(getattr(row, f.name)) for f in fields(TraceBounds)})
 
 
 def _resolve_trace_processor_path(trace_processor: str) -> str:

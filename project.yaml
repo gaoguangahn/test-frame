@@ -1,22 +1,22 @@
 execution:
-  rounds: 1
+  rounds: 1  # 动态模型省略时也执行一轮，性能采集由 capture.enabled 控制
   output_dir: outputs
-  # 可选，填写报告端访问 output_dir 的共享路径。
-  # remote_output_dir: '\\10.163.5.3\outputs'
-  name: 本地调试  # 每次测试前自行指定未使用的任务名
+  name: PNM_本地调试_001  # 每次测试前自行指定未使用的任务名
 
 test_models:
   dynamic_model:
+    capture:
+      enabled: true  # 关闭后跳过性能采集和解析，仍执行业务步骤
     analysis:
       enabled: true
     upload:
       enabled: false # 本地调试；部署环境需要上报时设为 true
+      # 可选，填写报告端访问 output_dir 的共享路径。
+      # remote_output_dir: '\\10.163.5.3\outputs'
     steps:
       screenshot: true
-      picture_dir: pictures
-      filename_max_length: 80
     runner:
-      case_dir: tests/debug
+      case_dir: tests/dynamic_pnm
       generate_report: true
 
 testbeds:

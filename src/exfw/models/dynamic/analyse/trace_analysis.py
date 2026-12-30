@@ -1,124 +1,67 @@
-import inspect
+"""Trace 文件匹配与单指标解析。每份结果保留文件名、指标名和原始时间边界。"""
 import logging
-from logging import Logger
+from pathlib import Path
 from typing import Any
 
-from metric_parser import AnalyseResult, TraceParser
+from .engine import TraceParser
+from .profile import TraceMetric
+
+logger = logging.getLogger(__name__)
 
 
-class TraceAnalysis:
-    """调用解析库，解析 trace 文件"""
+def trace_jobs(source: str | Path | list[Path] | None, mapping: dict[str, list[TraceMetric]]):
+    if source is None:
+        return
+    if isinstance(source, list):
+        paths = source
+    else:
+        # 只有单文件调用和无清单的历史结果使用路径入口。
+        source = Path(source)
+        paths = source.rglob("*.pftrace") if source.is_dir() else (source,)
+    keys = sorted(mapping, key=len, reverse=True)
+    for path in paths:
+        if path.suffix.lower() != ".pftrace":
+            continue
+        for key in keys:
+            if key in path.stem:
+                for config in mapping[key]:
+                    yield path, config
+                break
 
-    def __init__(self, logger: Logger | None = None):
-        self.logger = logger or logging.getLogger("exfw.TraceAnalysis")
 
-    def analysis_trace(
-        self,
-        trace_file: str,
-        metric: str,
-        params: dict[str, Any] | None = None,
-        brand: str = "Honor",
-    ):
-        """解析 trace 文件并返回结果。
+def trace_result(path: Path, config: TraceMetric, *, trace_info=None, data=None, error=None) -> dict[str, Any]:
+    return {
+        "trace_file": str(path), "trace_name": path.name, "metric": config["metric"],
+        "trace_info": trace_info, "success": error is None, "data": data, "error": error,
+    }
 
-        Args:
-            trace_file (str): Trace 文件路径。
-            metric (str): 需要解析的指标。
-            params (dict[str, Any] | None): 指标解析方法的参数。
-            brand (str): 设备品牌型号。
 
-        Returns:
-            result: 解析结果的字典，格式为 {metric: value}。
-            trace_length: trace的长度。
-        """
+def _serialize(data):
+    def convert(item):
+        return item.to_dict() if hasattr(item, "to_dict") else item
 
-        result: dict[str, Any] = {
-            "success": False,
-            "metric": metric,
-            "trace_info": {
-                "trace_length": 0.0,
-                "trace_start": 0,
-                "trace_end": 0,
-            },
-            "data": None,
-            "error": None,
-        }
-        # None 表示调用方不传任何指标参数。
-        params = params or {}
+    return [convert(item) for item in data] if isinstance(data, list) else convert(data)
 
-        try:
-            with TraceParser(trace_file=trace_file, device_brand=brand) as parser:
-                # 1. 加载 trace 文件，并获取 trace 长度
-                result["trace_info"] = {
-                    "trace_length": parser.trace_length,
-                    "trace_start": parser.trace_start,
-                    "trace_end": parser.trace_end,
-                }
 
-                # 2. 获取解析方法
-                method = getattr(parser, metric, None)
-                if not callable(method):
-                    error = f"未找到支持的解析方法: {metric}"
-                    self.logger.warning(error)
-                    result["error"] = error
-                    return result
-
-                # 过滤调用方传入的多余参数，避免无效字段导致 TypeError。
-                signature = inspect.signature(method)
-                valid_params = set(signature.parameters)
-
-                filtered_params = {
-                    key: value for key, value in params.items() if key in valid_params
-                }
-
-                ignored_params = set(params) - valid_params
-                if ignored_params:
-                    self.logger.warning(
-                        "指标 [%s] 忽略不支持的参数: %s",
-                        metric,
-                        sorted(ignored_params),
-                    )
-
-                # 当 params 为空时，就是 method()，
-                # 会自动使用 TraceParser 中定义的默认参数。
-                analyse_result: AnalyseResult = method(**filtered_params)
-
-                if not analyse_result.success:
-                    error = analyse_result.error or "Trace 解析失败"
-                    self.logger.warning(
-                        "Trace 解析失败: file=%s, metric=%s, error=%s",
-                        trace_file,
-                        metric,
-                        error,
-                    )
-                    result["error"] = error
-                    return result
-
-                result["success"] = True
-                result["data"] = self._serialize_data(analyse_result.data)
-                return result
-
-        except TypeError as error:
-            message = f"指标 [{metric}] 参数错误: {error}"
-            self.logger.exception(message)
-            result["error"] = message
-            return result
-
-        except Exception as error:
-            message = f"Trace 解析异常: {error}"
-            self.logger.exception(
-                "Trace 解析异常: trace=%s, metric=%s", trace_file, metric
-            )
-            result["error"] = message
-            return result
-
-    @staticmethod
-    def _serialize_data(data: Any) -> Any:
-        """将解析结果转换为可 JSON 序列化的数据结构。"""
-
-        if isinstance(data, list):
-            return [
-                item.to_dict() if hasattr(item, "to_dict") else item for item in data
-            ]
-
-        return data.to_dict() if hasattr(data, "to_dict") else data
+def parse_trace_file(path: str | Path, config: TraceMetric, brand: str = "Honor") -> dict[str, Any]:
+    """只在指标计算、序列化和 Perfetto 释放全部完成后标记成功。"""
+    path = Path(path)
+    metric = config["metric"]
+    info = None
+    try:
+        with TraceParser(trace_file=str(path), device_brand=brand) as parser:
+            info = {
+                "trace_length": parser.trace_length,
+                "trace_start": parser.trace_start,
+                "trace_end": parser.trace_end,
+            }
+            result = getattr(parser, metric)(**config.get("params", {}))
+            if not result.success:
+                error = result.error or "Trace 解析失败"
+                logger.warning("Trace 指标解析失败：%s，%s，%s", path, metric, error)
+                return trace_result(path, config, trace_info=info, error=error)
+            data = _serialize(result.data)
+    except Exception as exc:
+        logger.exception("Trace 解析异常：%s，%s", path, metric)
+        return trace_result(path, config, trace_info=info, error=str(exc))
+    return trace_result(path, config, trace_info=info, data=data)

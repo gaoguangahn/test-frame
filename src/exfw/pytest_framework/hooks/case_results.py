@@ -2,19 +2,15 @@
 from __future__ import annotations
 
 import time
-from pathlib import Path
 from typing import Any
 
 import pytest
 
 from exfw.pytest_framework.core.failure import attach_failure
 from exfw.pytest_framework.core.logging_setup import failure_logger
-from exfw.pytest_framework.core.artifacts import build_case_artifacts
-from exfw.pytest_framework.core.runtime import (
-    EXFW_CURRENT_ROUND_KEY,
-    EXFW_RUN_CONFIG_KEY,
-    RunConfig,
-)
+from exfw.pytest_framework.core.artifacts import CaseArtifacts
+from exfw.pytest_framework.fixtures.artifacts import CASE_ARTIFACTS_KEY
+from exfw.pytest_framework.core.runtime import EXFW_RUN_CONFIG_KEY
 from exfw.pytest_framework.result.models import CaseResult
 from exfw.pytest_framework.result.store import get_session_result_store
 from exfw.pytest_framework.core.time_context import (
@@ -25,7 +21,7 @@ from exfw.pytest_framework.core.time_context import (
 
 @pytest.hookimpl(hookwrapper=True)
 def pytest_runtest_makereport(item: pytest.Item, call: pytest.CallInfo):
-    """在每个用例阶段结束后更新结果文件，teardown 后得到最终结果。"""
+    """在 setup 失败或跳过时提前记录，teardown 后提交最终结果。"""
     outcome = yield
     report: pytest.TestReport = outcome.get_result()
 
@@ -49,27 +45,15 @@ def pytest_runtest_makereport(item: pytest.Item, call: pytest.CallInfo):
         return
 
     config = item.config
-    run_config = config.stash.get(EXFW_RUN_CONFIG_KEY, None)
-
-    if run_config is None:
+    if config.stash.get(EXFW_RUN_CONFIG_KEY, None) is None:
         return
 
-    current_round = config.stash.get(EXFW_CURRENT_ROUND_KEY, 1)
-    case_artifacts = _build_case_artifacts(
-        run_config=run_config,
-        nodeid=report.nodeid,
-        round_no=current_round,
-    )
+    artifacts = item.stash[CASE_ARTIFACTS_KEY]
     result = _build_case_result(
-        item=item,
-        phase_reports=phase_reports,
-        run_config=run_config,
-        round_no=current_round,
-        case_id=case_artifacts.case_id,
-        case_dir=case_artifacts.case_dir,
+        item=item, phase_reports=phase_reports, artifacts=artifacts,
     )
 
-    get_session_result_store(config).set_case(current_round, result)
+    get_session_result_store(config).set_case(artifacts.round_no, result)
     if report.when == "teardown" and result.outcome != "failed":
         label = {"passed": "PASS", "skipped": "SKIP"}.get(result.outcome, result.outcome)
         failure_logger.info("[%s] %s | %.2fs", label, result.nodeid, result.duration)
@@ -83,23 +67,11 @@ def _should_write_result(report: pytest.TestReport) -> bool:
     return report.when == "setup" and (report.failed or report.skipped)
 
 
-def _build_case_artifacts(*, run_config: RunConfig, nodeid: str, round_no: int):
-    """返回通用用例产物路径。"""
-    return build_case_artifacts(
-        output_dir=run_config.output_dir,
-        round_no=round_no,
-        nodeid=nodeid,
-    )
-
-
 def _build_case_result(
     *,
     item: pytest.Item,
     phase_reports: dict[str, pytest.TestReport],
-    run_config: RunConfig,
-    round_no: int,
-    case_id: str,
-    case_dir: Path,
+    artifacts: CaseArtifacts,
 ) -> CaseResult:
     """构建可落盘的单用例结果。"""
     final_report = _select_final_report(phase_reports)
@@ -117,8 +89,10 @@ def _build_case_result(
     steps = _convert_steps_timestamps(steps, time_context)
     return CaseResult(
         nodeid=final_report.nodeid,
-        case_id=case_id,
+        case_id=artifacts.case_id,
         case_name=final_report.nodeid.split("::")[-1],
+        round=artifacts.round_no,
+        repeat=artifacts.repeat_no,
         outcome=final_report.outcome,
         duration=duration,
         started_at=_convert_timestamp(started_at, time_context),
@@ -129,10 +103,7 @@ def _build_case_result(
             for r in phase_reports.values() if r.failed
         ) or _longrepr_text(final_report),
         steps=steps,
-        artifacts=_build_artifacts_index(
-            output_dir=run_config.output_dir,
-            case_dir=case_dir,
-        ),
+        artifacts=_build_artifacts_index(artifacts),
         time_source=time_context.time_source if time_context is not None else None,
         time_context=time_context.to_dict() if time_context is not None else None,
     )
@@ -176,13 +147,15 @@ def _convert_steps_timestamps(
     return converted_steps
 
 
-def _build_artifacts_index(*, output_dir: Path, case_dir: Path) -> dict[str, str]:
+def _build_artifacts_index(artifacts: CaseArtifacts) -> dict[str, str]:
     """为已生成的产物目录构建路径索引。"""
+    output_dir, case_dir = artifacts.root_dir, artifacts.case_dir
     paths = {
         "case_dir": case_dir,
         "logs_dir": case_dir / "logs",
         "traces_dir": case_dir / "traces",
         "pictures_dir": case_dir / "pictures",
+        **artifacts.directories,
     }
     return {name: str(path.relative_to(output_dir) if path.is_relative_to(output_dir) else path)
             for name, path in paths.items() if path.is_dir()}

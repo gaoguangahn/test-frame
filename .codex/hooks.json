@@ -1,13 +1,23 @@
 {
   "hooks": {
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "uv run --no-sync --offline --no-cache python -B -I -X utf8 -c \"import sys;sys.path.insert(0,sys.prefix+'/../tools/hindsight');import hook;hook.main()\"",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
     "Stop": [
       {
         "hooks": [
           {
             "type": "command",
-            "command": "uv run --no-sync python -B -X utf8 ai/memory/extract.py codex",
-            "async": true,
-            "timeout": 120
+            "command": "uv run --no-sync --offline --no-cache python -B -I -X utf8 -c \"import sys;sys.path.insert(0,sys.prefix+'/../tools/hindsight');import hook;hook.main()\"",
+            "timeout": 5
           }
         ]
       }

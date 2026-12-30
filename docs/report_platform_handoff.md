@@ -21,19 +21,19 @@
 
 ## 3. 批次与设备任务
 
+下图保留网站的数据建模设想。现行 runner 使用批次级 `task_id`，从 `execution.name` 取得任务名称。当前测试端约定见[第 8 节](#8-框架现有本地产物和运行约定)。
+
 ```text
 一次 runner 测试
 run_id：整批测试 ID（待实现）
-name：用户确认的任务名称（待实现）
+name：项目配置中的任务名称
 ├── 手机 A：task_id_A（当前服务端已有此级别 ID）
 │   └── 各轮用例与解析结果
 └── 手机 B：task_id_B
     └── 各轮用例与解析结果
 ```
 
-任务名称属于批次。允许同名，唯一性由 ID 保证。系统版本应单独保存，用户在名称中加“重测”“小包验证”等标识不会改变版本归属。
-
-期望 runner 先连接设备读取型号和版本，给出建议名称，用户回车接受或修改。现有 runner 还没有实现这一确认过程，也没有向服务端登记批次和设备版本关系。
+任务名称属于批次。平台可按 ID 区分同名任务。本地 runner 必须事先指定名称，不会提示输入或自动追加时间戳，同一输出根目录下不能覆盖已有任务。系统版本应单独保存，用户在名称中加“重测”“小包验证”等标识不会改变版本归属。
 
 设备中的准确版本字段、产品映射、小包标识需要在真实设备上确认。每台设备保存自己的环境快照，混合型号或版本的任务应按实际设备归属筛选。
 
@@ -84,7 +84,7 @@ name：用户确认的任务名称（待实现）
 
 ## 7. 现有服务接口与客户端行为
 
-以下为框架源码可确认的契约。基础 URL 见 `src/exfw/models/dynamic/server_config.py`，不要直接假设新服务地址或认证方式。
+以下为框架源码可确认的契约。在 [src/exfw/models/dynamic/upload/server.ini](../src/exfw/models/dynamic/upload/server.ini) 的 `[server]` 下填写服务根地址，默认 `url = http://127.0.0.1:8000`。客户端自动追加 `/api/v3`。
 
 | 接口 | 当前客户端约定 |
 |---|---|
@@ -124,10 +124,11 @@ name：用户确认的任务名称（待实现）
 - 每设备 `parsed_results.json`：本地解析明细，字段使用 `log_results`、`trace_results`；服务端 payload 则使用单数 `log_result`、`trace_result`。
 - `execution_report.html`：动态模型本地执行情况快照，与性能 Excel 分开。
 - JSON 采用原子写入，异常中断后允许仅有部分结果。
-- 独立 pytest 调试默认普通执行流程，只有传 `--rounds` 才启用轮次级采集；默认不上传。
-- runner 按 `project.yaml` 的上传配置执行。仅正式测试上传的原则已确认，不应默认把个人调试数据纳入平台。
-- CLI 项目配置参数为 `--project-config`。直接调试动态模型时，产物写入 `<输出父目录>/<测试床名>/`，默认父目录为 `outputs`。
-- runner 每次创建 `型号/版本号或自定义名称_年月日_时分秒` 目录。可选的 `runner.name` 与未来服务端任务展示名的衔接仍待实现。
+- 动态 pytest 正常运行和 runner 共用 `execution.rounds`，默认一轮。开启 `test_models.dynamic_model.capture.enabled` 后，每轮执行轮级和用例级采集。
+- 上传默认关闭。上传开关和报告端共享目录分别位于 `test_models.dynamic_model.upload.enabled` 与 `test_models.dynamic_model.upload.remote_output_dir`。详见[上传说明](../src/exfw/models/dynamic/upload/README.md)。
+- CLI 可用 `--project-config` 指定项目文件。正常运行产物位于 `<输出根>/<任务名>/<床名>/round_001/` 等轮次目录，输出根默认 `outputs`。直接 pytest 未指定任务名时自动创建唯一任务目录。
+- runner 要求显式填写 `execution.name` 和 `test_models.dynamic_model.runner.case_dir`。任务目录按指定名称创建，已有同名批次时停止。
+- pytest 加载 `-p exfw.debug.plugin` 时关闭性能采集、解析和上传，使用 `<输出根>/debug_runs/<独立编号>/<床名>/`。调试默认执行一遍，可用 `--exfw-rounds N` 指定调试轮数。
 - `local_run_id` 当前由每个设备的结果处理器生成，不能直接当成未来整次 runner 的批次 ID。
 
 ## 9. 可复用的框架源码
@@ -137,14 +138,16 @@ name：用户确认的任务名称（待实现）
 | 文件或目录 | 参考用途 |
 |---|---|
 | `src/exfw/models/dynamic/upload/service.py` | task_id 申请和上传协议 |
-| `src/exfw/models/dynamic/result/processor.py` | 上传 payload、本地解析与处理状态 |
-| `src/exfw/models/dynamic/report/data/data_fetcher.py` | 服务端查询和分页 |
-| `src/exfw/models/dynamic/report/data/data_transformer.py` | 展开结果、按 metric 分发和上下文关联 |
-| `src/exfw/models/dynamic/report/data/report_dataset.py` | 组装性能报告数据 |
-| `src/exfw/models/dynamic/report/sheets/trace/data_analyse/` | 启动、点击等指标统计 |
-| `src/exfw/models/dynamic/report/sheets/log/data_analyse/` | Log、雷达卡顿等数据处理 |
+| `src/exfw/models/dynamic/result/processor.py` | 解析调度与处理状态 |
+| `src/exfw/models/dynamic/upload/coordinator.py` | 等待解析和 teardown 的最终结果，管理上传与补传 |
+| `src/exfw/models/dynamic/result/reader.py` | 共用的批次范围和会话读取 |
+| `src/exfw/models/dynamic/report/data/remote.py` | 服务端查询和分页 |
+| `src/exfw/models/dynamic/report/data/transform.py` | 展开结果、按 metric 分发和上下文关联 |
+| `src/exfw/models/dynamic/report/data/dataset.py` | 组装性能报告数据 |
+| `src/exfw/models/dynamic/report/metrics/trace/` | 启动、点击等指标统计 |
+| `src/exfw/models/dynamic/report/metrics/log/` | Log、雷达卡顿等数据处理 |
 | `src/exfw/models/dynamic/report/utils/excel_generator.py` | Excel 导出 |
-| `src/exfw/models/dynamic/tools/reparse_case_results.py` | 历史解析结果更新接口 |
+| `src/exfw/models/dynamic/tools/reparse_case_results.py` | 历史日志和 Trace 重解析，单独保存到本地 |
 | `src/exfw/models/dynamic/result/execution_html/` | 本地执行结果 HTML，可作为数据展示参考 |
 
 启动指标已有两个 Activity 汇总。第 3 页按 Package + Activity，3.1 页进一步分 all/cold/warm/hot，只展示有有效数据的类型；all 包含未知启动类型。每组统计 Count、Avg、样本标准差、Min、Max、25%、50%、75%。目前所选设备和轮次会合并统计。

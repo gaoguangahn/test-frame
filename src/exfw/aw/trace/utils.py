@@ -1,4 +1,5 @@
 import re
+import shlex
 import subprocess
 import time
 from pathlib import Path
@@ -11,6 +12,7 @@ TRACE_CONFIG_PATH = BASE_DIR / "config" / "trace_config.txt"
 
 PHONE_TRACE_CONFIG = "/data/misc/perfetto-configs/trace_config.txt"
 PHONE_TRACE_DIR = "/data/misc/perfetto-traces"
+_PERFETTO_COMMAND = f"perfetto -D --txt -c {PHONE_TRACE_CONFIG} -o"
 
 PREPARE_TRACE_CMDS = [
     "setprop persist.traced.enable 1",
@@ -73,7 +75,7 @@ def _parse_perfetto_pid(output: str) -> int:
 
     matches = re.findall(r"(?m)^\s*(\d+)\s*$", output)
 
-    if not matches:
+    if not matches or int(matches[-1]) <= 0:
         raise RuntimeError(
             f"Perfetto 启动命令已返回，但无法从输出中解析后台 PID：{output!r}"
         )
@@ -81,7 +83,7 @@ def _parse_perfetto_pid(output: str) -> int:
     return int(matches[-1])
 
 
-def start_perfetto(device: str | AdbDevice, trace_path: str):
+def start_perfetto(device: str | AdbDevice, trace_path: str) -> int:
     """
     使用 -D 后台模式启动 Perfetto，并返回 Perfetto 进程 PID。
 
@@ -102,7 +104,7 @@ def start_perfetto(device: str | AdbDevice, trace_path: str):
         RuntimeError: 启动失败或无法从命令输出中解析 PID。
     """
     adb_dev = get_device(device)
-    cmd = f"perfetto -D --txt -c {PHONE_TRACE_CONFIG} -o {trace_path}"
+    cmd = f"{_PERFETTO_COMMAND} {shlex.quote(trace_path)}"
 
     try:
         output = adb_dev.shell(cmd, timeout=10).strip()
@@ -127,29 +129,56 @@ def is_process_alive(device: str | AdbDevice, pid: int) -> bool:
         return False
 
     adb_dev = get_device(device)
-    exit_code_marker = "__PROCESS_EXIT_CODE__"
-
-    # adbutils.shell() 不一定能拿到远端命令的退出码，
-    # 因此通过 echo $?... 显式输出退出码。
-    cmd = f"kill -0 {pid} >/dev/null 2>&1; echo {exit_code_marker}:$?"
+    # 不将权限不足等问题当作已退出。退出中的进程可能已无法读取 cmdline。
+    cmd = (
+        f"if kill -0 {pid} >/dev/null 2>&1; then echo active; "
+        f"elif [ ! -d /proc/{pid} ]; then echo exited; else echo unknown; fi"
+    )
 
     try:
         output = adb_dev.shell(cmd, timeout=5).strip()
     except Exception as e:
         raise RuntimeError(f"检查 Perfetto 进程状态失败，PID={pid}: {e}") from e
 
-    match = re.search(rf"{exit_code_marker}:(\d+)", output)
-
-    if not match:
+    if output not in ("active", "exited"):
         raise RuntimeError(f"无法解析进程状态检查结果，PID={pid}，输出：{output!r}")
 
-    return match.group(1) == "0"
+    return output == "active"
+
+
+class IncompleteTraceError(RuntimeError):
+    """原采集进程已退出，但不能将产物视为完整。"""
+
+
+def _signal_perfetto(device: AdbDevice, pid: int, trace_path: str | None, signal: str) -> bool:
+    """在设备端核对启动参数再发信号。仅确认进程已退出才返回 False。"""
+    # 延迟重试时 PID 可能已复用。校验和发信号放在同一次 shell 调用，避免跨 ADB 往返。
+    # cmdline 的参数以 NUL 分隔，末尾同样有一个 NUL。
+    expected = shlex.quote(_PERFETTO_COMMAND + " ")
+    expected += shlex.quote(trace_path + " ") if trace_path is not None else "*"
+    command = (
+        f"if [ ! -d /proc/{pid} ]; then echo exited; "
+        f"elif ! args=$(tr '\\000' ' ' < /proc/{pid}/cmdline) || "
+        '[ -z "$args" ]; then echo unknown; '
+        f'else case "$args" in {expected}|*/{expected}) kill -{signal} {pid} && echo active;; '
+        "*) echo replaced;; esac; fi"
+    )
+    status = device.shell(command, timeout=5).strip()
+    if status == "exited":
+        return False
+    if status == "replaced":
+        raise IncompleteTraceError(f"PID={pid} 已不属于本次 Perfetto 采集，未发送信号")
+    if status != "active":
+        raise RuntimeError(f"无法确认 Perfetto 状态，PID={pid}，输出：{status!r}")
+    return True
 
 
 def stop_perfetto(
     device: str | AdbDevice,
     perfetto_pid: int,
     max_retry: int = 3,
+    *,
+    trace_path: str | None = None,
 ) -> None:
     """
     停止 Perfetto 进程。
@@ -157,12 +186,13 @@ def stop_perfetto(
     停止策略：
     1. 优先发送 SIGTERM，让 Perfetto 正常停止、flush 缓冲区并写完 Trace；
     2. 多次 SIGTERM 后仍未退出时，可选发送 SIGKILL 强制结束；
-    3. SIGKILL 成功后仍会抛出 RuntimeError，提示 Trace 可能不完整。
+    3. SIGKILL 成功后仍会抛出 IncompleteTraceError，提示 Trace 可能不完整。
 
     Args:
         device: 设备序列号或 AdbDevice。
         perfetto_pid: start_perfetto() 返回的 Perfetto 进程 PID。
         max_retry: 最多发送 SIGTERM 的次数。
+        trace_path: 启动时指定的设备端路径。省略时只核对 Perfetto 命令和配置。
 
     Raises:
         RuntimeError: 优雅停止失败；即使强制结束成功，也会抛出异常提示。
@@ -176,31 +206,17 @@ def stop_perfetto(
 
     adb_dev = get_device(device)
 
-    # 进程已经自然退出，无需再发送停止信号。
-    if not is_process_alive(adb_dev, perfetto_pid):
-        return
-
     for attempt in range(1, max_retry + 1):
-        try:
-            adb_dev.shell(
-                f"kill -TERM {perfetto_pid}",
-                timeout=3,
-            )
-        except Exception:
-            pass
-
+        if not _signal_perfetto(adb_dev, perfetto_pid, trace_path, "TERM"):
+            return
         if not is_process_alive(adb_dev, perfetto_pid):
             return
 
         if attempt < max_retry:
             time.sleep(0.1)
 
-    try:
-        adb_dev.shell(f"kill -KILL {perfetto_pid}", timeout=3)
-    except Exception as e:
-        raise RuntimeError(
-            f"Perfetto 停止失败，且发送 SIGKILL 失败：PID={perfetto_pid}，错误：{e}"
-        ) from e
+    if not _signal_perfetto(adb_dev, perfetto_pid, trace_path, "KILL"):
+        return
 
     # SIGKILL 执行后立即检查；若设备调度略慢，短暂等待一次。
     time.sleep(0.1)
@@ -211,7 +227,7 @@ def stop_perfetto(
             f"{max_retry} 次 SIGTERM 和 SIGKILL 后仍存在"
         )
 
-    raise RuntimeError(
+    raise IncompleteTraceError(
         f"Perfetto 已被强制停止：PID={perfetto_pid}。"
         "SIGTERM 未能正常结束进程，当前 Trace 文件可能不完整。"
     )

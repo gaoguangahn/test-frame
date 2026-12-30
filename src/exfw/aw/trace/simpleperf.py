@@ -34,6 +34,8 @@ class SimpleperfCollector:
     3. 仅管理由本控制器启动的 Simpleperf 会话。
     """
 
+    __case_api__ = "perf"
+
     _instance = None
     _instance_lock = threading.Lock()
 
@@ -77,16 +79,11 @@ class SimpleperfCollector:
             return self._device_locks[serial]
 
     def start(self, serial: str, pid_list: Sequence[int]) -> str | None:
-        """
-        启动指定设备的持续 Simpleperf 采集。
+        """启动持续采样。
 
-        Args:
-            serial: 设备序列号。
-            pid_list: 需要采集的 PID 列表。
-
-        Returns:
-            成功时返回设备端 .data 文件路径；
-            已有活跃采集、未指定 PID 或启动失败时返回 None。
+        serial 为设备序列号，pid_list 为非空 PID 列表；成功返回设备端输出路径，失败返回 None。
+        检查启动结果后再触发待测动作，持续采样在 finally 中调用 stop(serial) 收尾。
+        成功路径以 .data 结尾；已有活动采集、未指定 PID 或启动失败时返回 None。
         """
 
         if not pid_list:
@@ -139,14 +136,10 @@ class SimpleperfCollector:
                 return None
 
     def stop(self, serial: str) -> str | None:
-        """
-        停止指定设备当前活跃的 Simpleperf 采集。
+        """停止持续采样。
 
-        仅在底层停止成功后清理活跃状态。
-
-        Returns:
-            成功时返回设备端 .data 文件路径；
-            无活跃采集或停止失败时返回 None。
+        serial 为设备序列号，停止该设备活动采样，返回设备端路径或 None；建议在 finally 中调用。
+        仅在底层停止成功后清理活动状态；无活动采集或停止失败时返回 None，成功路径以 .data 结尾。
         """
 
         device_lock = self._get_device_lock(serial)
@@ -185,7 +178,11 @@ class SimpleperfCollector:
     def record(
         self, serial: str, pid_list: Sequence[int], duration_s: int
     ) -> str | None:
-        """异步启动指定时长的 Simpleperf 采集。"""
+        """启动定时采样。
+
+        serial 为设备序列号，pid_list 为目标 PID 列表，duration_s 为采样秒数。
+        异步返回设备端输出路径或 None，采样结束后再读取产物，例如 perf.record(serial, pids, duration_s=10)。
+        """
 
         if not pid_list:
             self.logger.warning("[%s] 未指定 PID，跳过定时 Simpleperf 采集。", serial)
@@ -299,7 +296,10 @@ class SimpleperfCollector:
                     self._active_sessions.pop(serial, None)
 
     def is_active(self, serial: str) -> bool:
-        """判断指定设备是否存在框架管理中的活跃 Simpleperf。"""
+        """查询采样状态。
+
+        serial 为设备序列号，返回该设备是否仍有框架托管采样。
+        """
 
         with self._state_lock:
             return serial in self._active_sessions
@@ -317,7 +317,10 @@ class SimpleperfCollector:
             return active_session
 
     def get_active_path(self, serial: str) -> str | None:
-        """获取指定设备当前活跃 Simpleperf 的设备端输出路径。"""
+        """查询采样文件路径。
+
+        serial 为设备序列号，返回当前设备端输出路径，无活动采样时返回 None。
+        """
 
         with self._state_lock:
             active_session = self._active_sessions.get(serial)
@@ -327,7 +330,10 @@ class SimpleperfCollector:
             )
 
     def stop_all(self) -> None:
-        """停止框架管理的全部 Simpleperf 采集。"""
+        """停止全部采样。
+
+        停止框架管理的所有设备上的 Simpleperf 采样。
+        """
 
         with self._state_lock:
             serials = list(self._active_sessions.keys())
@@ -342,7 +348,10 @@ class SimpleperfCollector:
         serial: str,
         process_names: Sequence[str],
     ) -> list[int]:
-        """根据进程名获取设备上的 PID 列表。"""
+        """查询目标进程号。
+
+        serial 为设备序列号，process_names 为进程名列表，返回 PID 列表；为空时先确认进程已启动。
+        """
 
         if not process_names:
             return []

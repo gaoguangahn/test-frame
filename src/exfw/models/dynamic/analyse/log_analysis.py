@@ -1,83 +1,78 @@
-from __future__ import annotations
-
+"""按采集项选择指标，同一文件内的指标共享解析上下文。"""
 import logging
+from pathlib import Path
 from typing import Any
 
-from metric_parser import LogParser
+from ..result.models import CapturedLog
+from .engine import LogParser
+
+logger = logging.getLogger(__name__)
+_SUFFIXES = {".log", ".txt", ".bd"}
+# 仅单文件调用和缺少采集名称的历史记录需要识别文件名。
+_FILE_KEYS = {
+    "dumpsys_meminfo": "dumpsysmeminfo", "radar": "actionstats",
+    "jank_log": "jankraw", "adb_log": "adblog", "events_log": "eventslog",
+}
 
 
-class LogAnalysis:
-    """调用解析脚本，解析性能 Log 文件"""
+def log_jobs(source: str | Path | list[CapturedLog] | list[Path] | None, mapping: dict[str, list[str]]):
+    if source is None:
+        return
+    if isinstance(source, list):
+        files = source
+    else:
+        source = Path(source)
+        files = (p for p in source.iterdir() if p.is_file()) if source.is_dir() else (source,)
+    for entry in files:
+        log = entry if isinstance(entry, CapturedLog) else CapturedLog(entry)
+        if log.name:
+            metrics = mapping.get(log.name)
+        else:
+            if log.path.suffix.lower() not in _SUFFIXES:
+                continue
+            name = log.path.name.lower()
+            metrics = next((
+                names for key, names in mapping.items() if _FILE_KEYS.get(key, key.lower()) in name
+            ), None)
+        if metrics:
+            yield log, metrics
 
-    def __init__(self, logger: logging.Logger | None = None):
-        self.logger = logger or logging.getLogger("exfw.LogAnalysis")
 
-    def analysis_log(
-        self, log_file: str, metric_names: list[str], brand: str = "Honor"
-    ) -> dict[str, Any]:
-        """
-        根据 metric_names 动态调用对应的解析方法。
+def log_result(log: CapturedLog, metrics: list[str], *, data=None, error=None) -> dict[str, Any]:
+    result = {
+        "log_file": str(log.path), "log_name": log.path.name, "metrics": metrics,
+        "success": bool(data), "data": data, "error": error,
+    }
+    if log.stage:
+        result["stage"] = log.stage
+    elif not log.name:
+        prefix, _, stage = log.path.stem.rpartition("_")
+        if prefix == "proc_memory" and stage in ("start", "end"):
+            result["stage"] = stage
+    return result
 
-        Args:
-            log_file (str): Log 文件路径。
-            metric_names (str): 日志类型，需严格对应解析方法名。
-            brand (str): 设备品牌。
 
-        Returns:
-            result: 解析结果的字典，格式为 {metric: value}。
-        """
-        result: dict[str, Any] = {
-            "success": False,
-            "data": None,
-            "error": None,
-        }
+def parse_log_file(path: str | Path | CapturedLog, metrics: list[str], brand: str = "Honor") -> dict[str, Any]:
+    """文件级异常返回 data=None。单项失败不丢弃同一文件中其他指标的结果。"""
+    log = path if isinstance(path, CapturedLog) else CapturedLog(Path(path))
+    data = {}
+    errors = []
+    try:
+        with LogParser(file_path=str(log.path), device_brand=brand) as parser:
+            for metric in metrics:
+                try:
+                    result = getattr(parser, metric)()
+                    if result.success:
+                        data[metric] = result.data
+                    else:
+                        errors.append(f"{metric}: {result.error or 'Log 解析失败'}")
+                except Exception as exc:
+                    errors.append(f"{metric}: {exc}")
+    except Exception as exc:
+        logger.exception("日志文件解析异常：%s", log.path)
+        return log_result(log, metrics, error=str(exc))
 
-        try:
-            with LogParser(file_path=log_file, device_brand=brand) as parser:
-                analyse_results = {}
-                for metric in metric_names:
-                    method = getattr(parser, metric, None)
-
-                    if not callable(method):
-                        error = f"未找到支持的解析方法: {metric}"
-                        self.logger.warning(error)
-                        result["error"] = error
-                        continue
-
-                    # 3. 直接调用解析方法
-                    analyse_result = method()
-
-                    if not analyse_result.success:
-                        error = analyse_result.error or "Log 解析失败"
-                        self.logger.warning(
-                            "Log 解析失败: metric=%s, error=%s", metric, error
-                        )
-                        result["error"] = error
-                        continue
-
-                    # 4. 直接提取结果（data 已经是原生 dict/list，无需序列化处理）
-                    analyse_results[metric] = analyse_result.data
-
-                result["success"] = bool(analyse_results)
-                result["data"] = analyse_results
-
-                if not analyse_results:
-                    result["error"] = "所有 metric 均解析失败"
-
-                return result
-
-        except TypeError as error:
-            message = f"指标 [{metric}] 参数错误: {error}"
-            self.logger.exception(message)
-            result["error"] = message
-            return result
-
-        except Exception as error:
-            message = f"Log 解析异常: {error}"
-            self.logger.exception(
-                "Log 解析异常: log=%s, metrics=%s", log_file, metric_names
-            )
-            result["error"] = message
-            return result
-
-        return result
+    error = "；".join(errors) or None
+    if error:
+        logger.warning("日志指标解析失败：%s，%s", log.path, error)
+    return log_result(log, metrics, data=data, error=error)

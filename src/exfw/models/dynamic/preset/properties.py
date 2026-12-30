@@ -27,7 +27,8 @@ def patch_build_prop(content: bytes) -> bytes:
             match = pattern.fullmatch(line)
             if match:
                 found = True
-                trailing = re.search(rb"[ \t]*$", match.group(2)).group()
+                previous = match.group(2)
+                trailing = previous[len(previous.rstrip(b" \t")):]
                 lines[index] = match.group(1) + value.encode() + trailing + (match.group(3) or b"")
         if not found:
             if lines and not lines[-1].endswith(b"\n"):

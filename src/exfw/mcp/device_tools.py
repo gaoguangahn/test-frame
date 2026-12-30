@@ -19,61 +19,32 @@ Segment = tuple[Point1000, Point1000, Duration]
 FingerPath = tuple[Point1000, Point1000]
 
 
-def resolve_click(snapshot, *, text, resourceId, description, element_id, point_1000):
-    selectors = {key: value for key, value in
-                 (("text", text), ("resourceId", resourceId), ("description", description))
-                 if value is not None}
-    if not selectors:
-        pixel, evidence = snapshot.target(element_id, point_1000)
-        return {"point": pixel}, evidence
-
-    if element_id is not None or point_1000 is not None:
-        raise ValueError("定位属性不能与 element_id 或 point_1000 混用")
-    if not all(value.strip() for value in selectors.values()):
-        raise ValueError("定位属性不能为空")
-    matches = snapshot.search(dict(text=text, resource_id=resourceId, description=description),
-                              None, True, 0, 1)
-    if matches["total"] != 1:
-        raise ValueError(f"本轮定位匹配 {matches['total']} 个控件，请用 find_elements 核实唯一定位")
-    return selectors, {"element": matches["elements"][0]}
-
-
 class DeviceTools:
     def __init__(self, manager: DeviceManager):
         self.manager = manager
 
-    def click(self, observation_id: str, *, text: StrictStr | None = None,
-              resourceId: StrictStr | None = None, description: StrictStr | None = None,
-              element_id: str | None = None, point_1000: Point1000 | None = None) -> dict[str, Any]:
-        """点击。定位不清时用 find_elements(detail=true) 核实目标，优先传一组唯一匹配的属性。
-        也可单独传本轮 element_id 或千分坐标 point_1000，两轴均为 0 到 1000。
-        """
-        return self._click("click", observation_id, text, resourceId, description, element_id, point_1000)
+    def click(self, observation_id: str, *, element_id: str | None = None,
+              point_1000: Point1000 | None = None) -> dict[str, Any]:
+        """点本轮 element_id 的中心，回执 element 为点击前的控件属性。无控件时单独传 point_1000=[x,y]。"""
+        return self._click("click", observation_id, element_id, point_1000)
 
-    def double_click(self, observation_id: str, *, text: StrictStr | None = None,
-                     resourceId: StrictStr | None = None, description: StrictStr | None = None,
-                     element_id: str | None = None, point_1000: Point1000 | None = None,
-                     duration: Duration = 0.1) -> dict[str, Any]:
-        """双击。定位方式与 click 相同，duration 是两次点击的间隔秒数。"""
-        return self._click("double_click", observation_id, text, resourceId, description,
-                           element_id, point_1000, duration=duration)
+    def double_click(self, observation_id: str, *, element_id: str | None = None,
+                     point_1000: Point1000 | None = None, duration: Duration = 0.1) -> dict[str, Any]:
+        """双击。定位方式与 click 相同，duration 为间隔秒数。"""
+        return self._click("double_click", observation_id, element_id, point_1000, duration)
 
-    def long_click(self, observation_id: str, *, text: StrictStr | None = None,
-                   resourceId: StrictStr | None = None, description: StrictStr | None = None,
-                   element_id: str | None = None, point_1000: Point1000 | None = None,
-                   duration: Duration = 1.0) -> dict[str, Any]:
-        """长按。定位方式与 click 相同。duration 是按住的秒数。"""
-        return self._click("long_click", observation_id, text, resourceId, description,
-                           element_id, point_1000, duration=duration)
+    def long_click(self, observation_id: str, *, element_id: str | None = None,
+                   point_1000: Point1000 | None = None, duration: Duration = 1.0) -> dict[str, Any]:
+        """长按。定位方式与 click 相同，duration 为按住的秒数。"""
+        return self._click("long_click", observation_id, element_id, point_1000, duration)
 
-    def _click(self, action, observation_id, text, resource_id, description, element_id, point, **options):
+    def _click(self, action, observation_id, element_id, point_1000, duration=None):
         session = self.manager.for_observation(observation_id)
-        snapshot = session.snapshot
-        args, evidence = resolve_click(snapshot, text=text, resourceId=resource_id, description=description,
-                                       element_id=element_id, point_1000=point)
-        if "script_args" in evidence:
-            evidence["script_args"].update(options)
-        return session.execute(action, {**args, **options}, evidence)
+        pixel, evidence = session.snapshot.target(element_id, point_1000)
+        args = {"point": pixel}
+        if duration is not None:
+            args["duration"] = evidence["script_args"]["duration"] = duration
+        return session.execute(action, args, evidence)
 
     def slide(self, observation_id: str, *, direction: Direction | None = None,
               start_1000: Point1000 | None = None, end_1000: Point1000 | None = None,

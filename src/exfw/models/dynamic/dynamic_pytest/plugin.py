@@ -2,22 +2,16 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Mapping
 from dataclasses import replace
+
 import pytest
 
-from exfw.aw.device.errors import DeviceUnavailableError
-from exfw.models.dynamic.result import DynamicResultProcessor
-from exfw.models.dynamic.upload.paths import report_directory
-from exfw.pytest_framework.core.artifacts import build_case_id
-from exfw.pytest_framework.core.runtime import EXFW_RUN_CONFIG_KEY, EXFW_CURRENT_ROUND_KEY
+from exfw.pytest_framework.core.runtime import EXFW_RUN_CONFIG_KEY, DeviceSpec, RunConfig
+from exfw.pytest_framework.fixtures.artifacts import CASE_ARTIFACTS_KEY
+from exfw.pytest_framework.plugin import prepare_session_output, read_run_config
 from exfw.pytest_framework.result.store import get_session_result_store
-from exfw.pytest_framework.rounds.runner import get_or_create_round_task_runner
-
-from exfw.models.dynamic.capture.service import DynamicModelCaptureService
-from .round.round_capture import DynamicModelRoundCaptureTask
-from .config import DynamicProcessingConfig, load_dynamic_model_config
-from .runtime import DYNAMIC_MODEL_RUNTIME_KEY, DynamicModelRuntime
+from ..config import DynamicModelConfig, DynamicProject
+from .runtime import DYNAMIC_MODEL_RUNTIME_KEY, start_dynamic_runtime
 
 
 pytest_plugins = [
@@ -25,120 +19,82 @@ pytest_plugins = [
     "exfw.models.dynamic.dynamic_pytest.fixtures.time_sync",
     "exfw.models.dynamic.dynamic_pytest.fixtures.capture",
     "exfw.models.dynamic.dynamic_pytest.fixtures.device_info",
-    "exfw.models.dynamic.dynamic_pytest.fixtures.keyboard",
-    "exfw.models.dynamic.dynamic_pytest.fixtures.upload_context",
+    "exfw.models.dynamic.dynamic_pytest.fixtures.case_context",
     "exfw.models.dynamic.dynamic_pytest.fixtures.config",
 ]
 
 
-def pytest_configure(config: pytest.Config) -> None:
-    """初始化动态模型专用 pytest 扩展。"""
+_DYNAMIC_FIXTURES = frozenset({
+    "dynamic_main_device", "dynamic_main_device_info", "dynamic_pre_case_recovery", "dynamic_case_capture",
+    "dynamic_case_time_context", "dynamic_case_context", "dynamic_model_config",
+    "dynamic_capture_service", "dynamic_case_result_reporter",
+})
 
-    logger = logging.getLogger("exfw.dynamic_model.plugin")
 
-    if config.option.collectonly:
-        return
-    if EXFW_RUN_CONFIG_KEY not in config.stash:
+def is_dynamic_item(item: pytest.Item) -> bool:
+    """按动态基类或明确请求的动态能力识别最终选中的用例。"""
+    fixtures = getattr(item, "fixturenames", ())
+    return not _DYNAMIC_FIXTURES.isdisjoint(fixtures)
+
+
+def _build_dynamic_run_config(session: pytest.Session) -> tuple[RunConfig, DynamicModelConfig, DeviceSpec]:
+    """正式执行始终按整轮调度，调试默认只回放一轮。"""
+    run, project = read_run_config(session, DynamicProject, require_testbed=True)
+    assert run.testbed_name is not None
+    main_spec = project.main_device_spec(run.testbed_name)
+    if any(item.get_closest_marker("exfw_repeat") for item in session.items):
+        raise ValueError("动态测试套不能使用 exfw_repeat。")
+
+    debug = session.config.pluginmanager.hasplugin("exfw.debug.plugin")
+    if run.rounds is not None and not debug:
+        raise ValueError("正式动态测试套沿用 execution.rounds，不能使用 --exfw-rounds。")
+    rounds = (run.rounds or 1) if debug else project.execution.rounds
+    model = project.test_models.dynamic_model
+    return replace(run, rounds=rounds, artifact_layout="round"), model.for_debug() if debug else model, main_spec
+
+
+@pytest.hookimpl(wrapper=True)
+def pytest_collection_finish(session: pytest.Session):
+    """筛选后先校验配置，待公共会话初始化后装配动态服务。"""
+    config = session.config
+    active = not config.option.collectonly and (not session.testsfailed or config.option.continue_on_collection_errors)
+    dynamic_items = [item for item in session.items if is_dynamic_item(item)] if active else []
+    if not dynamic_items:
+        return (yield)
+    if len(dynamic_items) != len(session.items):
         raise pytest.UsageError(
-            "dynamic_model pytest 插件依赖 pytest_ext.plugin。"
-            "请确保项目根 conftest.py 已加载 pytest_ext.plugin。"
+            "动态用例与其他用例需要不同的目录、设备准备及轮次调度；"
+            "请通过路径或 -k 筛选后分会话运行。"
         )
+    try:
+        run, model, main_spec = _build_dynamic_run_config(session)
+        services = model.prepare()
+        run = prepare_session_output(run, debug=config.pluginmanager.hasplugin("exfw.debug.plugin"), per_testbed=True)
+        config.stash[EXFW_RUN_CONFIG_KEY] = run
+    except (OSError, TypeError, ValueError) as error:
+        raise pytest.UsageError(str(error)) from error
 
-    debug = config.pluginmanager.hasplugin("exfw.debug.plugin")
-    runtime = config.stash.get(DYNAMIC_MODEL_RUNTIME_KEY, None)
-
-    if runtime is None:
-        run_config = config.stash[EXFW_RUN_CONFIG_KEY]
-        try:
-            dynamic_model_config = load_dynamic_model_config(run_config.project_config)
-            if debug:
-                # 仅覆盖本次动态模型回放，不修改项目配置或其他模型的运行参数。
-                dynamic_model_config = replace(
-                    dynamic_model_config,
-                    processing=DynamicProcessingConfig(analysis_enabled=False, upload_enabled=False),
-                )
-            processing = dynamic_model_config.processing
-        except (TypeError, ValueError) as error:
-            raise pytest.UsageError(f"动态模型配置无效：{error}") from error
-
-        try:
-            capture_service = DynamicModelCaptureService()
-        except (OSError, TypeError, ValueError) as error:
-            raise pytest.UsageError(f"动态模型采集配置无效：{error}") from error
-
-        task_id = run_config.task_id
-
-        try:
-            task_dir = run_config.output_dir.parent if run_config.testbed_name else run_config.output_dir
-            reporter = DynamicResultProcessor(
-                run_config.output_dir,
-                get_session_result_store(config),
-                analysis_enabled=processing.analysis_enabled,
-                upload_enabled=processing.upload_enabled,
-                result_dir=(
-                    report_directory(task_dir, run_config.project_config, run_config.project_root)
-                    if processing.upload_enabled else None
-                ),
-                finish_task=config.getoption("--task-id") is None,
-                task_name=run_config.project_config.get("execution", {}).get("name"),
-            )
-        except (OSError, TypeError, ValueError) as error:
-            raise pytest.UsageError(f"动态模型解析配置无效：{error}") from error
-
-        runtime = DynamicModelRuntime(
-            task_id=task_id,
-            config=dynamic_model_config,
-            capture_service=capture_service,
-            case_result_reporter=reporter,
-        )
-
-        config.stash[DYNAMIC_MODEL_RUNTIME_KEY] = runtime
-
-        get_session_result_store(config).update_extension(
-            "dynamic_model",
-            {
-                "task_id": task_id,
-                "local_run_id": reporter.local_run_id,
-                "analysis_enabled": processing.analysis_enabled,
-                "upload_enabled": processing.upload_enabled,
-            },
-        )
-        logger.info("动态模型结果处理：解析=%s，上传=%s", processing.analysis_enabled, processing.upload_enabled)
-
-    # 即使只执行一轮，注册轮次任务也会启动持续采集。用例级 fixture 仍正常执行。
-    if debug:
-        logger.info("动态模型调试：跳过轮次级采集，保留用例级日志和 Trace")
-        return
-
-    round_task_runner = get_or_create_round_task_runner(config)
-
-    round_task_runner.add_task(
-        DynamicModelRoundCaptureTask(
-            capture_service=runtime.capture_service,
-            case_result_reporter=runtime.case_result_reporter,
-            task_id=runtime.task_id,
-        )
-    )
-
-    logger.debug("动态模型 pytest 扩展初始化完成。")
+    result = yield
+    start_dynamic_runtime(config, model, main_spec, services)
+    return result
 
 
-@pytest.hookimpl(hookwrapper=True, tryfirst=True)
+@pytest.hookimpl(wrapper=True, tryfirst=True)
 def pytest_sessionfinish(session: pytest.Session, exitstatus):
-    """排空解析与上传队列，等待会话汇总写入后结束设备。"""
+    """先排空后台队列。通用会话保存失败时由 pytest 传播异常，跳过上传收尾和处理汇总。"""
     runtime = session.config.stash.get(DYNAMIC_MODEL_RUNTIME_KEY, None)
-    reporter = runtime.case_result_reporter if runtime else None
-    if reporter is not None:
-        reporter.shutdown(wait=True)
-    yield
-    if reporter is None:
-        return
-    processing = {}
-    if runtime.config.processing.upload_enabled:
-        processing["report"] = reporter.upload_session(runtime.task_id)
-        logging.getLogger("exfw.dynamic_model.plugin").info("报告上传结果 %s", processing["report"])
-    processing.update(reporter.summary())
-    get_session_result_store(session.config).update_extension("dynamic_model", {"processing": processing})
+    if runtime is None:
+        return (yield)
+    reporter = runtime.case_result_reporter
+    reporter.shutdown(wait=True)
+    result = yield
+    report = reporter.upload_session(runtime.task_id)
+    processing = reporter.summary()
+    if report is not None:
+        processing["report"] = report
+        logging.getLogger("exfw.dynamic_model.plugin").info("报告上传结果 %s", report)
+    get_session_result_store(session.config).update_extension("dynamic_model", {"processing": processing}, flush=True)
+    return result
 
 
 @pytest.hookimpl(hookwrapper=True, tryfirst=True)
@@ -148,12 +104,15 @@ def pytest_runtest_makereport(item: pytest.Item, call: pytest.CallInfo):
     outcome = yield
     report = outcome.get_result()
 
+    if not is_dynamic_item(item):
+        return
+
     # tryfirst 包装器在通用 case_results 钩子写完 teardown 结果后恢复。
     if report.when == "teardown":
         runtime = item.config.stash.get(DYNAMIC_MODEL_RUNTIME_KEY, None)
-        if runtime and runtime.config.processing.upload_enabled and runtime.case_result_reporter:
-            number = item.config.stash.get(EXFW_CURRENT_ROUND_KEY, 1)
-            runtime.case_result_reporter.case_finished(number, build_case_id(report.nodeid))
+        artifacts = item.stash.get(CASE_ARTIFACTS_KEY, None)
+        if runtime and artifacts is not None:
+            runtime.case_result_reporter.case_finished(artifacts.round_no, artifacts.case_id)
         return
     if report.when != "call" or not report.failed:
         return
@@ -169,14 +128,7 @@ def pytest_runtest_makereport(item: pytest.Item, call: pytest.CallInfo):
     if runtime is None:
         return
 
-    devices = item.funcargs.get("devices") if hasattr(item, "funcargs") else None
-    if not isinstance(devices, Mapping):
-        return
-
-    try:
-        main_device = devices.get("main")
-    except DeviceUnavailableError:
-        return
+    main_device = (getattr(item, "funcargs", None) or {}).get("dynamic_main_device")
     serial = getattr(main_device, "serial", None)
     if not isinstance(serial, str) or not serial:
         return
@@ -190,24 +142,10 @@ def pytest_runtest_makereport(item: pytest.Item, call: pytest.CallInfo):
 
 
 def pytest_unconfigure(config: pytest.Config) -> None:
-    """关闭动态模型后台解析、上报及上传资源。"""
-
-    logger = logging.getLogger("exfw.dynamic_model.plugin")
-
-    runtime = config.stash.get(
-        DYNAMIC_MODEL_RUNTIME_KEY,
-        None,
-    )
-
-    if runtime is None or runtime.case_result_reporter is None:
-        return
-
-    try:
-        # CaseResultReporter 内部依次等待并关闭：
-        # 1. case / round 编排线程池；
-        # 2. Log / Trace 解析线程池；
-        # 3. 异步上传器。
-        runtime.case_result_reporter.shutdown(wait=True)
-
-    except Exception:
-        logger.exception("关闭动态模型用例结果上报器失败。")
+    """回收后台资源，覆盖会话未能正常结束的情况。"""
+    runtime = config.stash.get(DYNAMIC_MODEL_RUNTIME_KEY, None)
+    if runtime is not None:
+        try:
+            runtime.case_result_reporter.close()
+        except Exception:
+            logging.getLogger(__name__).exception("关闭动态模型结果处理器失败")

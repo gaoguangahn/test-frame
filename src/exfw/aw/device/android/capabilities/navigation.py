@@ -23,7 +23,13 @@ class NavigationCapability(AndroidCapability):
         self.gestures = gestures
 
     def start_app(self, app_name: str, max_pages: int = 6, *, slide_page: Callable | None = None):
-        """按桌面图标的文字或描述启动应用。场景可传入需要计数的翻页方法。"""
+        """按桌面图标启动。
+
+        从桌面首页按已确认的实际图标文字或描述查找，max_pages 必须为正整数。
+        例如 device.start_app("百度")，找不到时抛出 OperationError。
+        启动后若下一步依赖界面就绪，应按业务条件等待。
+        slide_page 可传需要计数的场景翻页回调，省略时使用普通滑动。
+        """
         if not isinstance(app_name, str) or not app_name.strip():
             raise InvalidArgumentError("图标名称不能为空")
         if type(max_pages) is not int or max_pages < 1:
@@ -48,7 +54,10 @@ class NavigationCapability(AndroidCapability):
         raise OperationError(f"{app_name} not found")
 
     def back(self, method: str = "key"):
-        """返回，支持 "key" 和 "swipe" 两种方式"""
+        """返回上一页。
+
+        method 默认 key 按键，swipe 改用手势；实际返回位置取决于应用返回栈。
+        """
         if method == "key":
             self.ui.press("back")
         elif method == "swipe":
@@ -60,10 +69,9 @@ class NavigationCapability(AndroidCapability):
             raise InvalidArgumentError(err_msg)
 
     def open_multitask(self, method: str = "key"):
-        """打开多任务
+        """打开多任务。
 
-        Args:
-            method (str): 打开多任务的方式, 支持 "key" 和 "swipe"
+        调出最近任务界面，需要进入应用时再选择对应卡片。method 默认 key，swipe 改用手势。
         """
         if method == "key":
             self.ui.press("recent")
@@ -81,7 +89,10 @@ class NavigationCapability(AndroidCapability):
             raise InvalidArgumentError(err_msg)
 
     def home(self, method: str = "key"):
-        """返回桌面, 支持 "key" 和 "swipe" 两种方式"""
+        """回到系统桌面。
+
+        发送 Home 操作，应用通常保留在后台。method 默认 key 按键，swipe 改用手势。
+        """
         if method == "key":
             self.ui.press("home")
 
@@ -98,13 +109,19 @@ class NavigationCapability(AndroidCapability):
             raise InvalidArgumentError(err_msg)
 
     def open_control(self):
-        """下拉打开右上控制中心"""
+        """展开控制中心。
+
+        按设备配置执行控制中心手势，无需传入方向或坐标。
+        """
         x = int(self.width * self.connection.profile.control_x_ratio)
         end_y = int(self.height * self.connection.profile.panel_end_ratio)
         self.gestures.slide(start=(x, 0), end=(x, end_y))
 
     def open_notification(self, method: str = "key"):
-        """打开通知栏, 支持 "key" 和 "swipe" 两种方式"""
+        """展开通知栏。
+
+        method 默认 key，通过 UIAutomator 展开；swipe 按设备配置从屏幕顶部下拉。
+        """
         if method == "key":
             self.device.open_notification()
         elif method == "swipe":

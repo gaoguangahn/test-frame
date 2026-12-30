@@ -4,7 +4,7 @@ import logging
 from logging import Logger
 
 from ..errors import DeviceUnavailableError
-from .backends.adb import AdbBackend
+from .adb import AdbCommands
 from .backends.uiautomator import UiAutomatorBackend
 from .profiles import AndroidProfile
 from .profiles.honor import HonorProfile
@@ -18,7 +18,7 @@ class AndroidConnection:
         self.logger = logger or logging.getLogger("exfw.AndroidDevice")
         self.profile = profile or HonorProfile()
         self.closed = False
-        self.adb = AdbBackend(serial)
+        self.adb = AdbCommands(serial)
         self.ui: UiAutomatorBackend | None = None
         try:
             self.adb.verify()

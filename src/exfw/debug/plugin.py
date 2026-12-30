@@ -4,27 +4,13 @@ import logging
 
 import pytest
 
-from exfw.pytest_framework.core.artifacts import build_case_artifacts
+from exfw.pytest_framework.fixtures.artifacts import CASE_ARTIFACTS_KEY
 from exfw.pytest_framework.core.path import safe_path_name
-from exfw.pytest_framework.core.runtime import EXFW_CURRENT_ROUND_KEY, EXFW_RUN_CONFIG_KEY
+from exfw.pytest_framework.core.runtime import EXFW_RUN_CONFIG_KEY
 
 from .capture import capture_scene
 
 log = logging.getLogger(__name__)
-
-
-_ACTIVE_DEVICES = pytest.StashKey()
-
-
-@pytest.hookimpl(hookwrapper=True)
-def pytest_fixture_setup(fixturedef, request):
-    # 依赖 devices 的 fixture 可能在 pytest 填完 item.funcargs 前失败。
-    # 只借用已创建的对象，绝不为抓取失败现场而连接设备。
-    outcome = yield
-    if fixturedef.argname == "devices" and outcome.excinfo is None:
-        stash = request.config.stash
-        stash[_ACTIVE_DEVICES] = outcome.get_result()
-        request.addfinalizer(lambda: stash.__delitem__(_ACTIVE_DEVICES))
 
 
 def pytest_configure(config):
@@ -39,21 +25,25 @@ def pytest_runtest_makereport(item, call):
     if not report.failed or report.when not in ("setup", "call"):
         return
     devices = item.funcargs.get("devices")
-    if devices is None and "devices" in item.fixturenames:
-        devices = item.config.stash.get(_ACTIVE_DEVICES, None)
+    if devices is None and report.when == "setup":
+        # 同作用域的依赖可能在 funcargs 填完前失败。只借用本用例已解析的设备，
+        # 不调用 getfixturevalue，以免为取证连接设备或取到其他目录的覆盖值。
+        request = getattr(item, "_request", None)
+        fixture = getattr(request, "_fixture_defs", {}).get("devices")
+        if fixture is not None and fixture.cached_result is not None:
+            devices = fixture.cached_result[0]
     config = item.config.stash.get(EXFW_RUN_CONFIG_KEY, None)
     if not devices or config is None:
         return
 
-    artifacts = build_case_artifacts(
-        output_dir=config.output_dir, nodeid=item.nodeid,
-        round_no=item.config.stash.get(EXFW_CURRENT_ROUND_KEY, 1),
-    )
+    artifacts = item.stash[CASE_ARTIFACTS_KEY]
     # 动态模型复用本次主设备现场。即使抓图失败也不再尝试未遮挡的截图。
     report.exfw_debug_scene = {}
     for index, role in enumerate(devices, 1):
         try:
             directory = artifacts.case_dir / "debug"
+            if config.artifact_layout == "case":
+                artifacts.directories["debug_dir"] = directory
             if len(devices) > 1:
                 directory /= f"{index}_{safe_path_name(role)}"
             scene = capture_scene(devices[role], directory, role, report.when)

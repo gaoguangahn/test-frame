@@ -2,4 +2,5 @@
 round_start: [jank_log, events_log, adb_log, dmesg_log]
 round_end: [dumpsys_meminfo]
 case_start: [io_stat, proc_memory, radar]
+# 启用 io_measure 时，每例前置采集完成后自动重置，结束时读取。
 case_end: [io_measure, io_stat, radar, proc_memory]

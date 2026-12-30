@@ -11,13 +11,15 @@ dependencies = [
     "adbutils>=2.12",
     "console-ctrl>=0.1",
     "lxml>=6.0",
-    "metric-parser",
     "numpy>=2.0",
     "opencv-python>=4.13",
     "openpyxl>=3.1",
+    "pandas",
     "pyyaml>=6.0",
     "requests>=2.33",
+    "typing-extensions>=4.12",
     "uiautomator2>=3.5",
+    "pydantic>=2.7,<3",
     "pytest>=9.1.1",
     "perfetto>=0.58.2",
 ]
@@ -25,7 +27,6 @@ dependencies = [
 [project.optional-dependencies]
 mcp = [
     "mcp>=1.12,<2",
-    "pydantic>=2.7,<3",
 ]
 
 [dependency-groups]
@@ -37,6 +38,10 @@ dev = [
 [build-system]
 requires = ["uv_build>=0.12.10,<0.13.0"]
 build-backend = "uv_build"
+
+[tool.pytest.ini_options]
+# 不同测试套允许同名脚本。界面适配模型已迁出，默认收集跳过本地遗留目录。
+addopts = ["--import-mode=importlib", "--ignore=tests/ui_adaptation"]
 
 [tool.uv]
 # 默认使用国内镜像源，避免部分环境访问 PyPI 失败。
@@ -50,6 +55,3 @@ weditor = { PYTHONUTF8 = "1" }
 module-name = "exfw"
 source-exclude = ["src/exfw/aw/ai/ai.ini", "src/exfw/agent/agent_model.ini"]
 wheel-exclude = ["**/ai.ini", "**/agent_model.ini"]
-
-[tool.uv.sources]
-metric-parser = { path = "vendor/metric_parser-2.0.8-py3-none-any.whl" }

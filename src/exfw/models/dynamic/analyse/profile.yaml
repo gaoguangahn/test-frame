@@ -1,4 +1,4 @@
-# 文件名关键字映射到 metric-parser 的解析方法；空列表表示不解析。
+# Trace 按文件名关键字匹配，日志按采集项名称匹配。空列表表示不解析。
 trace:
   AppLaunch:
     - metric: startup_transition
@@ -10,10 +10,11 @@ trace:
     - metric: startup_transition
       params: {from_app: com.hihonor.camera}
 log:
-  DumpsysMeminfo: [parse_dumpsys_meminfo]
+  dumpsys_meminfo: [parse_dumpsys_meminfo]
   io_measure: [parse_io_measure]
   io_stat: [parse_io_stat]
-  actionstats: [parse_animation_jank, parse_fling_jank, parse_fluency_fling_jank]
-  JankRaw: [parse_jank_log]
-  AdbLog: [parse_adb_log]
+  radar: [parse_animation_jank, parse_fling_jank, parse_fluency_fling_jank]
+  jank_log: [parse_jank_log]
+  adb_log: [parse_adb_log]
+  events_log: []  # 改为 [parse_events_log] 后，新解析结果自动进入 EventsLog 报告
   proc_memory: [parse_proc_memory]

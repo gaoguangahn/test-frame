@@ -6,6 +6,7 @@ from pathlib import Path
 from urllib.parse import quote
 from uuid import uuid4
 
+from ..models import capture_manifest
 from .loader import load_execution_data
 
 
@@ -66,7 +67,35 @@ def phase_status(dynamic, phase):
     return value.get("status", "unknown") if isinstance(value, dict) else "unknown"
 
 
-def detail(root, device, case, dynamic):
+def capture_info(root, device, capture):
+    """用例和轮次使用相同的清单，时间线记录不作为文件链接。"""
+    files = []
+    errors = []
+    for item in capture.get("errors", []):
+        target = item.get("trace") or item.get("name")
+        errors.append(f'<li>{h(target)} / {h(item.get("stage"))}：{h(item["error"])}</li>')
+    records = [*capture.get("logs", []), *capture.get("traces", [])]
+    for item in records:
+        label = item.get("name") or item.get("path")
+        if item.get("stage") in ("start", "end"):
+            label = f'{label} ({item["stage"]})'
+        link = local_link(root, child_path(device.directory, item.get("path")), label)
+        if link:
+            files.append(link)
+    sections = []
+    if errors:
+        sections.append('<section class="detail-section"><h4>采集异常</h4><ul class="errors">' + ''.join(errors) + '</ul></section>')
+    if files:
+        sections.append('<section class="detail-section"><h4>采集文件</h4><div class="file-list">' + ''.join(files) + '</div></section>')
+    summary = f"{len(records)} 个文件" if records else "—"
+    if errors:
+        summary = f'<span class="red-number">{len(errors)} 项异常</span>'
+    elif (device.session or {}).get("extensions", {}).get("dynamic_model", {}).get("capture_enabled") is False:
+        summary = badge("disabled")
+    return summary, ''.join(sections)
+
+
+def detail(root, device, case, dynamic, capture_details):
     entries = []
     if case.get("longrepr"):
         entries.append(f'<section class="detail-section"><h4>失败详情</h4><pre>{h(case["longrepr"])}</pre></section>')
@@ -83,25 +112,13 @@ def detail(root, device, case, dynamic):
         if step_html:
             entries.append('<section class="detail-section"><h4>执行步骤</h4><ol class="steps">' + ''.join(step_html) + '</ol></section>')
     errors = []
-    for phase, title in (("capture", "采集"), ("analysis", "解析"), ("upload", "上传")):
+    for phase, title in (("analysis", "解析"), ("upload", "上传")):
         data = dynamic.get(phase)
         if isinstance(data, dict) and data.get("error"):
             errors.append(f'<li>{h(title)}：{h(data["error"])}</li>')
     if errors:
         entries.append('<section class="detail-section"><h4>处理信息</h4><ul class="errors">' + ''.join(errors) + '</ul></section>')
-    files = []
-    for trace in dynamic.get("traces", []) if isinstance(dynamic.get("traces"), list) else []:
-        if isinstance(trace, dict):
-            link = local_link(root, child_path(device.directory, trace.get("path")), trace.get("name") or "Trace")
-            if link:
-                files.append(link)
-    for log in dynamic.get("logs", []) if isinstance(dynamic.get("logs"), list) else []:
-        if isinstance(log, dict):
-            link = local_link(root, child_path(device.directory, log.get("path")), log.get("name") or "日志")
-            if link:
-                files.append(link)
-    if files:
-        entries.append('<section class="detail-section"><h4>采集文件</h4><div class="file-list">' + ''.join(files) + '</div></section>')
+    entries.append(capture_details)
     path_text = ""
     if case_dir is not None and case_dir.resolve().is_relative_to(root):
         path_text = case_dir.resolve().relative_to(root).as_posix()
@@ -114,25 +131,44 @@ def generate_execution_html(task_dir):
     counts = Counter(str(case.get("outcome") or "pending") for device in data.devices for case in device.cases)
     all_cases = [(device, case) for device in data.devices for case in device.cases]
     rank = {"failed": 0, "error": 1, "pending": 2, "skipped": 3, "passed": 4}
-    all_cases.sort(key=lambda pair: (rank.get(pair[1].get("outcome"), 2), pair[0].serial, pair[1].get("round") or 0, str(pair[1].get("nodeid") or "")))
+    all_cases.sort(key=lambda pair: (rank.get(pair[1].get("outcome") or "pending", 2), pair[0].serial, pair[1].get("round") or 0, str(pair[1].get("nodeid") or "")))
     device_rows = []
     for device in data.devices:
         c = Counter(str(case.get("outcome") or "pending") for case in device.cases)
         info = "" if device.session is not None else '<span class="muted">结果尚不可用</span>'
         links = local_link(data.root, device.directory / "execution.log" if device.directory else None, "运行日志")
+        for group in (device.session or {}).get("rounds", []):
+            dynamic = group.get("extensions", {}).get("dynamic_model", {})
+            summary, sections = capture_info(data.root, device, capture_manifest(dynamic))
+            status = phase_status(dynamic, "analysis")
+            label = f'第 {h(group.get("round"))} 轮'
+            if summary != "—":
+                label += f' {summary}'
+            if status != "unknown":
+                analysis = dynamic["analysis"]
+                label += f' 日志解析 {badge(status)}'
+                if analysis.get("failed"):
+                    label += f'（{h(analysis["failed"])} 项异常）'
+                if analysis.get("error"):
+                    sections = f'<section class="detail-section"><h4>解析异常</h4><pre>{h(analysis["error"])}</pre></section>' + sections
+            if sections:
+                links += f'<details><summary>{label}</summary>{sections}</details>'
+            elif status != "unknown":
+                links += f'<span>{label}</span>'
         device_rows.append(f'<tr><td><strong>{h(device.serial)}</strong><br><span class="muted">{h(device.testbed)}</span></td><td>{badge(device.status)} {info}</td><td>{c["passed"]}</td><td class="red-number">{c["failed"]}</td><td>{c["skipped"]}</td><td>{h(fmt_duration(device.task.get("duration_seconds")))}</td><td><div class="file-list">{links or "—"}</div></td></tr>')
     case_rows = []
     for device, case in all_cases:
-        ext = case.get("extensions") if isinstance(case.get("extensions"), dict) else {}
-        dynamic = ext.get("dynamic_model") if isinstance(ext.get("dynamic_model"), dict) else {}
+        ext = case["extensions"] if isinstance(case.get("extensions"), dict) else {}
+        dynamic = ext["dynamic_model"] if isinstance(ext.get("dynamic_model"), dict) else {}
         outcome = str(case.get("outcome") or "pending")
         round_no = case.get("round")
         nodeid = case.get("nodeid") or case.get("case_name") or "未知用例"
         title = case.get("case_name") or str(nodeid).split("::")[-1]
-        details = detail(data.root, device, case, dynamic)
-        case_rows.append(f'<tr class="case-row" data-device="{h(device.serial)}" data-round="{h(round_no)}" data-outcome="{h(outcome)}" data-search="{h(str(nodeid).lower())}"><td>{h(device.serial)}</td><td>{h(round_no)}</td><td class="case-name"><details><summary><strong>{h(title)}</strong><span class="expand">查看详情</span></summary><div class="detail">{details}</div></details></td><td>{badge(outcome)}</td><td>{h(fmt_duration(case.get("duration")))}</td><td>{badge(phase_status(dynamic, "capture"))}</td><td>{badge(phase_status(dynamic, "analysis"))}</td><td>{badge(phase_status(dynamic, "upload"))}</td></tr>')
+        summary, sections = capture_info(data.root, device, capture_manifest(dynamic))
+        details = detail(data.root, device, case, dynamic, sections)
+        case_rows.append(f'<tr class="case-row" data-device="{h(device.serial)}" data-round="{h(round_no)}" data-outcome="{h(outcome)}" data-search="{h(str(nodeid).lower())}"><td>{h(device.serial)}</td><td>{h(round_no)}</td><td class="case-name"><details><summary><strong>{h(title)}</strong><span class="expand">查看详情</span></summary><div class="detail">{details}</div></details></td><td>{badge(outcome)}</td><td>{h(fmt_duration(case.get("duration")))}</td><td>{summary}</td><td>{badge(phase_status(dynamic, "analysis"))}</td><td>{badge(phase_status(dynamic, "upload"))}</td></tr>')
     options = ''.join(f'<option value="{h(d.serial)}">{h(d.serial)}</option>' for d in data.devices)
-    rounds = sorted({case.get("round") for _, case in all_cases if isinstance(case.get("round"), int)})
+    rounds = sorted({case["round"] for _, case in all_cases if isinstance(case.get("round"), int)})
     round_options = ''.join(f'<option value="{n}">第 {n} 轮</option>' for n in rounds)
     task = data.task
     status = str(task.get("status") or "unknown")

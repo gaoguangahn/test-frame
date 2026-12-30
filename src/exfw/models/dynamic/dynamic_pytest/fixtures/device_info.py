@@ -8,25 +8,32 @@ from typing import Any
 import pytest
 
 from exfw.aw.device import AdbDriver
-from exfw.pytest_framework.core.runtime import DeviceSpec, RunConfig
+from exfw.pytest_framework.core.runtime import RunConfig
+from ..runtime import get_dynamic_model_runtime
 
 
-@pytest.fixture(scope="session", autouse=True)
-def dynamic_main_device_info(
-    run_config: RunConfig,
-    device_specs: tuple[DeviceSpec, ...],
-    devices,
-    pytestconfig,
-) -> dict[str, Any]:
-    """尝试唤醒测试床设备，保存 main 设备信息到本次任务目录。"""
-
+@pytest.fixture(scope="session")
+def dynamic_main_device(devices, pytestconfig: pytest.Config) -> AdbDriver:
+    """取得动态模型共用的原始 main 驱动，保留连接失败诊断。"""
     try:
-        main_device: AdbDriver = devices["main"]
+        return devices[get_dynamic_model_runtime(pytestconfig).main_spec.name]
     except KeyError:
         pytest.fail(
             "动态模型用例需要名为 main 的主设备，但当前未找到。",
             pytrace=False,
         )
+
+
+@pytest.fixture(scope="session")
+def dynamic_main_device_info(
+    run_config: RunConfig,
+    devices,
+    dynamic_main_device: AdbDriver,
+    pytestconfig,
+) -> dict[str, Any]:
+    """尝试唤醒测试床设备，保存 main 设备信息到本次任务目录。"""
+
+    main_device = dynamic_main_device
 
     # 动态模型跑测前尝试唤醒设备，连接驱动本身保留当前亮灭屏状态。
     logger = logging.getLogger("exfw.fixture.dynamic_device_preparation")
@@ -38,24 +45,14 @@ def dynamic_main_device_info(
         except Exception:
             logger.warning("动态模型唤醒/解锁失败: %s", name, exc_info=True)
 
-    main_spec = None
-    for spec in device_specs:
-        if spec.name == "main":
-            main_spec = spec
-            break
-
+    runtime = get_dynamic_model_runtime(pytestconfig)
+    main_spec = runtime.main_spec
     detail_info = main_device.get_detail_info()
     device_info: dict[str, Any] = {
-        "name": "main",
-        "serial": main_spec.serial
-        if main_spec is not None
-        else getattr(main_device, "serial", ""),
-        "model": (
-            main_spec.model
-            if main_spec is not None and main_spec.model
-            else getattr(main_device, "model", None) or detail_info.get("model", "")
-        ),
-        "driver": main_spec.driver if main_spec is not None else "adb",
+        "name": main_spec.name,
+        "serial": main_spec.serial,
+        "model": main_spec.model or getattr(main_device, "model", None) or detail_info.get("model", ""),
+        "driver": main_spec.driver,
         "detail": detail_info,
     }
 
@@ -66,8 +63,5 @@ def dynamic_main_device_info(
         encoding="utf-8",
     )
 
-    from ..runtime import get_dynamic_model_runtime
-    runtime = get_dynamic_model_runtime(pytestconfig)
-    if runtime.config.processing.upload_enabled and runtime.case_result_reporter:
-        runtime.case_result_reporter.start_upload(runtime.task_id)
+    runtime.case_result_reporter.start_upload(runtime.task_id)
     return device_info

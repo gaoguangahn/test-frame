@@ -19,6 +19,8 @@ class CaseResult:
     time_source: str | None = None
     time_context: dict[str, Any] | None = None
     extensions: dict[str, Any] = field(default_factory=dict)
+    round: int | None = None
+    repeat: int | None = None
 
 
 @dataclass
@@ -41,5 +43,17 @@ class SessionResult:
     exitstatus: int | None = None
     schema_version: int = 2
     summary: dict[str, int] = field(default_factory=dict)
-    rounds: list[RoundResult] = field(default_factory=list)
     extensions: dict[str, Any] = field(default_factory=dict)
+    cases: list[CaseResult] = field(default_factory=list)
+    task_id: str = ""
+    round_extensions: dict[int, dict[str, Any]] = field(default_factory=dict)
+
+    @property
+    def rounds(self) -> list[RoundResult]:
+        """按轮次首次出现的顺序分组，保留只有轮扩展的空轮。"""
+        groups = {number: RoundResult(number, extensions=extensions)
+                  for number, extensions in self.round_extensions.items()}
+        for case in self.cases:
+            if case.round is not None:
+                groups[case.round].cases.append(case)
+        return list(groups.values())

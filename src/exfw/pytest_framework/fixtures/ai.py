@@ -42,11 +42,13 @@ def device_agent_factory(
         serial = device.serial
         if serial not in agents:
             file_name = case_artifacts.case_id
+            if case_artifacts.repeat_no is not None:
+                file_name += f"__repeat_{case_artifacts.repeat_no:03d}"
             if serial != session_serial:
                 digest = sha256(serial.encode("utf-8")).hexdigest()[:8]
                 file_name += f"__{safe_path_name(serial, max_length=48)}_{digest}"
             path = case_artifacts.root_dir / "ai" / f"{file_name}.json"
-            store = CaseActStore(path, nodeid, case_artifacts.round_no, session_id=_ai_session_id)
+            store = CaseActStore(path, nodeid, case_artifacts.round_no or 1, session_id=_ai_session_id)
             agents[serial] = DeviceAgent(device, store=store, logger=test_logger)
         return agents[serial]
 

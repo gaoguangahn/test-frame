@@ -1,69 +1,57 @@
+"""通用设备配置。运行时只接收校验后的 DeviceSpec。"""
 from __future__ import annotations
 
-from typing import Any
+from pydantic import Field, field_validator
 
-from exfw.project_config import load_project_config, resolve_project_path
+from exfw.project_config import ConfigModel, DirectoryName, NonBlank, ProjectConfig
+from .device_session import DeviceSession
 from .runtime import DeviceSpec
 
 
-def load_testbed_devices(
-    project_config: dict[str, Any], testbed_name: str
-) -> tuple[DeviceSpec, ...]:
-    """加载指定测试床中的全部设备。"""
+class DeviceConfig(ConfigModel, frozen=True):
+    name: NonBlank
+    serial: NonBlank
+    driver: NonBlank
+    model: NonBlank | None = None
 
-    testbeds = project_config.get("testbeds")
+    @field_validator("driver")
+    @classmethod
+    def supported_driver(cls, value: str) -> str:
+        return DeviceSession.driver_type(value).value
 
-    if testbeds is None:
-        raise ValueError("配置中缺少 testbeds，无法选择测试床。")
 
-    testbed = testbeds.get(testbed_name)
+class Testbed(ConfigModel, frozen=True):
+    devices: list[DeviceConfig] = Field(min_length=1)
 
-    if testbed is None:
-        available_names = ", ".join(testbeds) or "无"
-        raise ValueError(f"测试床不存在：{testbed_name}；可用测试床：{available_names}")
+    @field_validator("devices")
+    @classmethod
+    def unique_devices(cls, devices: list[DeviceConfig]) -> list[DeviceConfig]:
+        for attr in ("name", "serial"):
+            seen = set()
+            for device in devices:
+                value = getattr(device, attr)
+                if value in seen:
+                    raise ValueError(f"同一测试床的设备 {attr} 重复：{value}")
+                seen.add(value)
+        return devices
 
-    if not isinstance(testbed, dict):
-        raise TypeError(f"测试床 {testbed_name} 必须是映射对象。")
+    @property
+    def specs(self) -> tuple[DeviceSpec, ...]:
+        return tuple(DeviceSpec(**d.model_dump()) for d in self.devices)
 
-    raw_devices = testbed.get("devices")
 
-    if raw_devices is None or not isinstance(raw_devices, list) or not raw_devices:
-        raise ValueError(f"测试床 {testbed_name} 必须包含非空 devices 列表。")
+class TestbedConfig(ProjectConfig, frozen=True):
+    testbeds: dict[DirectoryName, Testbed] = Field(default_factory=dict)
 
-    devices: list[DeviceSpec] = []
-    seen_names: set[str] = set()
-    seen_serials: set[str] = set()
-
-    for index, raw_device in enumerate(raw_devices, start=1):
-        if not isinstance(raw_device, dict):
-            raise TypeError(
-                f"测试床 {testbed_name} 的第 {index} 个设备必须是映射对象。"
-            )
-        name = raw_device.get("name")
-        serial = raw_device.get("serial")
-        model = raw_device.get("model")
-        driver = raw_device.get("driver")
-
-        if model is not None and (not isinstance(model, str) or not model):
-            raise ValueError(f"测试床 {testbed_name} 的第 {index} 个设备 model 有误。")
-
-        if name is None or not isinstance(name, str) or not name:
-            raise ValueError(f"测试床 {testbed_name} 的第 {index} 个设备 name 有误。")
-
-        if serial is None or not isinstance(serial, str) or not serial:
-            raise ValueError(f"测试床 {testbed_name} 的第 {index} 个设备 serial 有误。")
-
-        if driver is None or not isinstance(driver, str) or not driver:
-            raise ValueError(f"测试床 {testbed_name} 的第 {index} 个设备 driver 有误。")
-
-        if name in seen_names:
-            raise ValueError(f"测试床 {testbed_name} 的设备 name 重复：{name}")
-
-        if serial in seen_serials:
-            raise ValueError(f"测试床 {testbed_name} 的设备 serial 重复：{serial}")
-
-        seen_names.add(name)
-        seen_serials.add(serial)
-
-        devices.append(DeviceSpec(name=name, serial=serial, model=model, driver=driver))
-    return tuple(devices)
+    def select_bed(self, requested: str | None, *, required: bool) -> str | None:
+        if requested is not None:
+            if requested not in self.testbeds:
+                raise ValueError(f"测试床不存在：{requested}，可用测试床：{', '.join(self.testbeds) or '无'}")
+            return requested
+        if not required:
+            return None
+        if len(self.testbeds) == 1:
+            return next(iter(self.testbeds))
+        if not self.testbeds:
+            raise ValueError("设备用例需要在项目配置中定义测试床。")
+        raise ValueError("请通过 --testbed NAME 选择测试床。可选测试床 " + ", ".join(self.testbeds))

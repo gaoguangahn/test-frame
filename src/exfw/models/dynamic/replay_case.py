@@ -14,8 +14,8 @@ class DynamicReplayCase(ReplayCase):
     """
 
     @pytest.fixture(autouse=True)
-    def _replay_case_context(self, primary_device):
-        self.replay_device = primary_device
+    def _replay_case_context(self, dynamic_case_capture, dynamic_main_device):
+        self.replay_device = dynamic_main_device
 
         engine = self.create_replay_engine()
         self._activate_replay_engine(engine)
@@ -26,6 +26,11 @@ class DynamicReplayCase(ReplayCase):
             self._deactivate_replay_engine()
 
     def recovery_step(self, attempt: int):
+        """执行回放恢复动作。
+
+        仅 DynamicReplayCase 的恢复回调，attempt 为尝试序号。默认在 replay_device
+        上按一次返回键；普通 DynamicCase 不提供此方法。返回失败时抛出 RuntimeError。
+        """
         del attempt
 
         try:

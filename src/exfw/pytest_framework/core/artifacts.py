@@ -1,9 +1,10 @@
 from __future__ import annotations
 
 import hashlib
-import re
-from dataclasses import dataclass
-from pathlib import Path, PureWindowsPath
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from exfw.project_config import directory_name
 
 from .path import safe_path_name
 
@@ -15,37 +16,39 @@ class CaseArtifacts:
     root_dir: Path
     run_dir: Path
     case_dir: Path
-    round_no: int
+    round_no: int | None
     case_id: str
+    repeat_no: int | None = None
+    directories: dict[str, Path] = field(default_factory=dict, compare=False, repr=False)
 
 
 def build_session_output_dir(output_root: Path, testbed_name: str | None) -> Path:
     """通用 pytest 和 runner 使用相同的测试床会话目录。"""
     if testbed_name is None:
         return output_root
-    if (not isinstance(testbed_name, str) or not testbed_name.strip()
-            or testbed_name != testbed_name.strip() or testbed_name.endswith(".")
-            or re.search(r'[<>:"/\\|?*\x00-\x1f]', testbed_name)
-            or PureWindowsPath(testbed_name).is_reserved()):
-        raise ValueError(f"测试床名称必须可用作目录名：{testbed_name!r}")
-    return output_root / testbed_name
+    return output_root / directory_name(testbed_name)
 
 
-def build_run_artifact_dir(*, output_dir: Path, round_no: int) -> Path:
-    """返回该轮产物目录，普通 pytest 单次执行为第 1 轮。"""
+def build_run_artifact_dir(*, output_dir: Path, round_no: int | None) -> Path:
+    """未启用轮次目录时直接使用本次会话目录。"""
+    if round_no is None:
+        return output_dir
     return output_dir / f"round_{round_no:03d}"
 
 
 def build_case_artifacts(
     *,
     output_dir: Path,
-    round_no: int,
+    round_no: int | None,
     nodeid: str,
+    repeat_no: int | None = None,
 ) -> CaseArtifacts:
     """返回统一用例产物路径；不提前创建目录。"""
     run_dir = build_run_artifact_dir(output_dir=output_dir, round_no=round_no)
     case_id = build_case_id(nodeid)
     case_dir = run_dir / case_id
+    if repeat_no is not None:
+        case_dir /= f"repeat_{repeat_no:03d}"
 
     return CaseArtifacts(
         root_dir=output_dir,
@@ -53,6 +56,7 @@ def build_case_artifacts(
         case_dir=case_dir,
         round_no=round_no,
         case_id=case_id,
+        repeat_no=repeat_no,
     )
 
 

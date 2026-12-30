@@ -8,6 +8,7 @@ from mcp.server.fastmcp import Image
 from pydantic import StrictBool
 
 from exfw.aw.device import AdbDriver
+from exfw.aw.device.ui_tree import build_selector
 from .session import DeviceSession
 
 
@@ -87,20 +88,22 @@ class DeviceManager:
     def find_elements(self, observation_id: str, element_id: str | None = None,
                       parent_id: str | None = None, text: str | None = None,
                       text_contains: str | None = None, description: str | None = None,
-                      resource_id: str | None = None, class_name: str | None = None,
+                      resourceId: str | None = None, class_name: str | None = None,
                       detail: bool = False, offset: int = 0, limit: int = 40,
-                      keyword: str | None = None) -> dict[str, Any]:
+                      keyword: str | None = None, textMatches: str | None = None,
+                      descriptionMatches: str | None = None, className: str | None = None) -> dict[str, Any]:
         """查本轮全部可见节点。keyword 在文本、描述或资源 ID 中模糊匹配，忽略大小写。
-        text_contains 仅匹配文本。各条件取交集，detail=true 增加状态、层级和本轮唯一的 locator_candidates，可直接将一组属性传给 click，bounds 为千分坐标。
+        text_contains 仅匹配文本；textMatches、descriptionMatches 为正则全匹配，其余属性精确匹配，各条件取交集。
+        detail=true 另返状态和层级。bounds 为千分坐标。点按使用返回的 element_id。
         未找到时结合 get_screenshot 判断，换页后使用新编号查询。
         """
         if offset < 0 or limit < 1:
             raise ValueError("offset 不能为负，limit 必须为正")
-        filters = dict(element_id=element_id, parent_id=parent_id, text=text,
-                       description=description, resource_id=resource_id, class_name=class_name)
+        if className is not None and class_name is not None and className != class_name:
+            raise ValueError("className 与 class_name 冲突")
+        filters = build_selector(text=text, textMatches=textMatches, description=description,
+                                 descriptionMatches=descriptionMatches, resourceId=resourceId,
+                                 className=className if className is not None else class_name)
         snapshot = self.for_observation(observation_id).snapshot
-        result = snapshot.search(filters, text_contains, detail, offset, limit, keyword)
-        if detail:
-            for item in result["elements"]:
-                item["locator_candidates"] = snapshot.locators(item)
-        return result
+        return snapshot.search(filters, element_id=element_id, parent_id=parent_id, contains=text_contains,
+                               keyword=keyword, detail=detail, offset=offset, limit=limit)

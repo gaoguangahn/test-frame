@@ -27,16 +27,17 @@ class TemplateMatchResult:
 class TemplateMatchCapability:
     """AW 图像模板定位能力。"""
 
+    __case_api__ = "TemplateMatchCapability"
+
     @classmethod
     def load_template(
         cls,
         template_path: str | Path,
     ) -> np.ndarray:
-        """
-        从固定模板路径加载灰度图片。
+        """读取模板图片。
 
-        建议业务层在初始化时加载一次并缓存模板，
-        后续直接将 ndarray 传入 locate_exist()。
+        将电脑端图片文件加载为灰度数组。重复匹配同一模板时可在初始化时加载并缓存，
+        后续将数组传给 exists 或 locate。
         """
         return cls._read_image(template_path)
 
@@ -51,19 +52,13 @@ class TemplateMatchCapability:
         match_score: float = 0.95,
         multi_scale: bool = False,
     ) -> bool:
-        """
-        判断待匹配图片中是否存在目标模板。
+        """判断模板是否出现。
 
-        Args:
-            image: 待匹配图片，支持路径、bytes 或 np.ndarray。
-            template: 模板图片，支持路径、bytes 或 np.ndarray。
-            threshold: 最低匹配分数，低于该值视为不存在。
-            downscale: 待匹配图片缩放比例，用于加速。
-            match_score: 多尺度匹配提前结束分数。
-            multi_scale: 是否启用多尺度匹配。
+        在 image 内查找 template，匹配分数达到 threshold 返回 True，否则 False。
 
-        Returns:
-            模板匹配分数达到 threshold 时返回 True，否则返回 False。
+        image 和 template 支持路径、图片 bytes 或 OpenCV 数组。threshold 为最低匹配分数，
+        取值 [0, 1]；downscale 为内部缩放比例，取值 (0, 1]，用于加速。
+        multi_scale 启用多尺度搜索，match_score 为多尺度提前结束分数，取值 [0, 1]。
         """
 
         result = cls.locate(
@@ -88,30 +83,16 @@ class TemplateMatchCapability:
         match_score: float = 0.95,
         multi_scale: bool = False,
     ) -> dict[str, int | float | bool]:
-        """
-        在待匹配图片中定位模板。
+        """定位模板中心。
 
-        Args:
-            image:
-                待匹配图片，支持图片路径、图片 bytes 或 np.ndarray。
+        返回字典，先检查 found，再读取 center_x、center_y；还可读取 score、scale、
+        template_width、template_height。坐标相对输入图片；缩略图需按截图和设备宽高换算为设备像素。
+        例如 match = TemplateMatchCapability.locate(image=device.screenshot(), template=template)，
+        确认 match["found"] 后用 device.click(point=(match["center_x"], match["center_y"]))。
 
-            template:
-                模板图片，支持图片路径、图片 bytes 或 np.ndarray。
-
-            threshold:
-                最低匹配分数，低于该值视为未找到。
-
-            downscale:
-                待匹配图片缩放比例，用于加速。
-
-            match_score:
-                多尺度匹配时，达到该分数即提前结束。
-
-            multi_scale:
-                是否启用多尺度匹配。
-
-        Returns:
-            包含 found、center_x、center_y、score、scale 等字段。
+        image 和 template 支持路径、图片 bytes 或 OpenCV 数组。threshold 为最低匹配分数，
+        取值 [0, 1]；downscale 为内部缩放比例，取值 (0, 1]，用于加速。
+        multi_scale 启用多尺度搜索，match_score 为多尺度提前结束分数，取值 [0, 1]。
         """
         cls._validate_args(
             threshold=threshold,

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+from types import MethodType
 
 import pytest
 
@@ -13,6 +14,21 @@ from .runner import RoundTaskRunner
 from .tasks import RoundContext, RoundTask
 
 
+def _reset_round_item(item: pytest.Item) -> None:
+    """pytest 重跑会重建 fixture 请求，但保留了报告片段和绑定的用例实例。"""
+    item._report_sections.clear()
+    if not isinstance(item, pytest.Function) or not isinstance(item.parent, pytest.Class):
+        return
+    previous = getattr(item, "_instance", None)
+    if not isinstance(previous, item.parent.obj):
+        return
+    # 让 pytest 按原有方式创建新实例。只重绑原实例的方法，保留插件包装和类方法。
+    method = item.obj
+    del item._instance
+    if isinstance(method, MethodType) and method.__self__ is previous:
+        item.obj = MethodType(method.__func__, item.instance)
+
+
 class RoundSchedulerPlugin:
     """负责多轮执行以及 round 级采集生命周期管理。"""
 
@@ -21,7 +37,7 @@ class RoundSchedulerPlugin:
 
     @pytest.hookimpl(tryfirst=True)
     def pytest_runtestloop(self, session: pytest.Session) -> bool | None:
-        """由 execution.rounds 决定是否接管 pytest 默认循环。"""
+        """仅在 RunConfig 指定轮数时接管 pytest 默认循环。"""
         config = session.config
         rounds = config.stash[EXFW_RUN_CONFIG_KEY].rounds
         if rounds is None:
@@ -29,6 +45,11 @@ class RoundSchedulerPlugin:
 
         run_config = config.stash[EXFW_RUN_CONFIG_KEY]
         task_runner: RoundTaskRunner = config.stash[ROUND_TASK_RUNNER_KEY]
+        # 只继承收集阶段的属性，record_property 和步骤记录属于单次执行。
+        collected_properties = {
+            item: [pair for pair in item.user_properties if pair[0] != "exfw_round"]
+            for item in session.items
+        }
 
         try:
             for round_no in range(1, rounds + 1):
@@ -58,13 +79,9 @@ class RoundSchedulerPlugin:
                         if session.shouldstop:
                             break
 
-                        # 让报告、Junit XML 等产物能区分当前轮次。
-                        item.user_properties = [
-                            property_
-                            for property_ in item.user_properties
-                            if property_[0] != "exfw_round"
-                        ]
-                        item.user_properties.append(("exfw_round", round_no))
+                        if round_no > 1:
+                            _reset_round_item(item)
+                        item.user_properties = [*collected_properties[item], ("exfw_round", round_no)]
 
                         if index + 1 < len(session.items):
                             next_item = session.items[index + 1]

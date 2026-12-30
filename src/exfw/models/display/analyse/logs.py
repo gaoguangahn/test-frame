@@ -20,7 +20,12 @@ class DisplaySample:
 
 
 def parse_display_line(line: str) -> list[DisplaySample]:
-    """环境光只识别算法 mAmbientLux，避免混用前后传感器的 lux 日志。"""
+    """离线解析单行显示日志。
+
+    返回 DisplaySample 列表，读取 kind、value 和 raw。亮度取 setDisplayBrightness
+    第二字段且保留原始单位；环境光只识别算法 mAmbientLux，避免混用传感器 lux。
+    MODE_* 只接受包含 DE H =DE 的显示引擎日志；无法识别的行返回空列表。
+    """
     samples = []
     for kind, pattern in (("brightness", _BRIGHTNESS), ("ambient_lux", _AMBIENT)):
         match = pattern.search(line)

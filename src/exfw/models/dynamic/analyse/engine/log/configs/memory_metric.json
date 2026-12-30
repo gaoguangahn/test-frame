@@ -1,0 +1,66 @@
+{
+  "memory_metrics": {
+    "/proc/meminfo": [
+      "MemTotal",
+      "MemFree",
+      "MemAvailable",
+      "Active(anon)",
+      "Inactive(anon)",
+      "Active(file)",
+      "Inactive(file)",
+      "Unevictable",
+      "Mlocked",
+      "SwapTotal",
+      "SwapFree",
+      "Slab",
+      "SUnreclaim",
+      "DMA-BufUsed",
+      "DMA-BufCache"
+    ],
+    "/proc/vmstat": [
+      "direct_reclaim",
+      "compact_stall",
+      "compact_success",
+      "workingset_refault_anon",
+      "workingset_refault_file",
+      "pgpgin",
+      "pgpgout",
+      "pswpin",
+      "pswpout",
+      "kswapd_high_wmark_hit_quickly",
+      "kswapd_low_wmark_hit_quickly"
+    ],
+    "/proc/pressure/memory": [
+      "some_avg10",
+      "some_avg60",
+      "some_avg300",
+      "full_avg10",
+      "full_avg60",
+      "full_avg300"
+    ],
+    "/dev/memcg/memory.psi_health_info": [
+      "ProtectLru",
+      "hyperhold_out_times",
+      "hyperhold_out_comp_size",
+      "hyperhold_out_ori_size",
+      "hyperhold_in_times",
+      "hyperhold_in_comp_size",
+      "hyperhold_in_ori_size",
+      "zswapd_wake_up",
+      "zswapd_empty_round",
+      "zswapd_swapout"
+    ],
+    "dumpsys_memory": [
+      "FreeRAM",
+      "DMA-BUF_mapped",
+      "DMA-BUF_unmapped",
+      "GPU_dmabuf",
+      "GPU_private",
+      "UsedRAM_usedpss",
+      "UsedRAM_kernel",
+      "ZRAM_physical_used",
+      "ZRAM_swap",
+      "ZRAM_total_swap"
+    ]
+  }
+}

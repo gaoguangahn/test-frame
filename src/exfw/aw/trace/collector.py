@@ -6,10 +6,14 @@ from collections.abc import Generator
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from logging import Logger
+from pathlib import Path
 
 import adbutils
 
-from .utils import *
+from ..device import AdbCommands
+from .utils import (
+    PHONE_TRACE_DIR, IncompleteTraceError, setup_trace_environment, start_perfetto, stop_perfetto,
+)
 
 
 @dataclass(frozen=True)
@@ -17,12 +21,14 @@ class TraceRecord:
     """一份 Perfetto Trace 的采集记录及其描述。"""
 
     trace_path: str
-    perfetto_pid: int
+    perfetto_pid: int | None
     serial: str
     description: str
     start_time: float
     end_time: float | None = None
     duration_seconds: float | None = None
+    error: str | None = None
+    discarded: bool = False
 
 
 class TraceCollector:
@@ -31,28 +37,30 @@ class TraceCollector:
 
     约束：
     1. 同一采集器实例中，同一设备同一时刻只允许一份活跃 Trace。
-    2. 不同设备可以并行抓取 Trace。
+    2. 默认允许多设备并行。构造时指定 serial 可限制本实例只操作该设备。
     3. 本类只负责 Trace 的启动和停止，不关心测试步骤。
     同一设备若由多个采集器实例操作，调用方需避免并发采集。
     """
 
-    def __init__(self, logger: Logger | None = None):
-        self.logger = logger or logging.getLogger("exfw.TraceCollector")
+    __case_api__ = "tracer"
 
-        # 保护 _active_traces。
+    def __init__(self, logger: Logger | None = None, *, serial: str | None = None):
+        self.logger = logger or logging.getLogger("exfw.TraceCollector")
+        self._bound_serial = serial
+
+        # 保护活跃状态及待归档记录。
         self._state_lock = threading.Lock()
 
         # 保护 _device_locks 的创建过程。
         self._device_locks_lock = threading.Lock()
 
-        # 格式：{serial: RLock}
         # 同一设备上的 start / stop 必须串行。
         self._device_locks: dict[str, threading.Lock] = {}
 
         # 当前正在采集的 Trace：{serial: TraceRecord}
         self._active_traces: dict[str, TraceRecord] = {}
 
-        # 当前进程中已成功停止的 Trace：{serial: [TraceRecord, ...]}
+        # 每次尝试只归档一次。停止失败时活跃状态和失败记录可以同时存在。
         self._completed_traces: dict[str, list[TraceRecord]] = {}
 
         # 本次 Python 进程生命周期内，已成功完成 Trace 环境准备的设备。
@@ -60,6 +68,9 @@ class TraceCollector:
 
     def _get_device_lock(self, serial: str) -> threading.Lock:
         """获取指定设备的独立操作锁。"""
+
+        if self._bound_serial is not None and serial != self._bound_serial:
+            raise ValueError(f"Trace 采集器已绑定设备 {self._bound_serial}，无法操作设备 {serial}")
 
         with self._device_locks_lock:
             if serial not in self._device_locks:
@@ -94,164 +105,137 @@ class TraceCollector:
     def start_trace(
         self, serial: str, name: str | None = None, *, description: str = ""
     ) -> str | None:
-        """
-        启动指定设备的 Perfetto Trace。
+        """手动启动跟踪。
 
-        同一设备已有活跃 Trace 时，不允许重复启动。
-
-        Args:
-            serial: 设备序列号。
-
-        Returns:
-            成功时返回设备端 Trace 文件路径，例如：
-            /data/misc/perfetto-traces/123456.789.pftrace
-
-            已有 Trace 或启动失败时返回 None。
+        serial 为设备序列号，name 为可选短名，description 为动作说明。
+        返回设备端 Trace 路径或 None；同一设备不能重复启动。
+        成功路径以 .pftrace 结尾，已有活动 Trace 或启动失败时返回 None。
         """
 
         device_lock = self._get_device_lock(serial)
 
         with device_lock:
+            if name is None:
+                name = f"{time.time_ns()}"
+            trace_path = f"{PHONE_TRACE_DIR}/{name}.pftrace"
             with self._state_lock:
                 active_trace = self._active_traces.get(serial)
 
-            if active_trace is not None:
-                self.logger.warning(
-                    "[%s] 已有活跃 Trace，拒绝重复启动：path=%s, pid=%s",
-                    serial,
-                    active_trace.trace_path,
-                    active_trace.perfetto_pid,
-                )
-                return None
-
             try:
+                if active_trace is not None:
+                    raise RuntimeError(f"已有活跃 Trace：{active_trace.trace_path}")
                 self._ensure_environment(serial)
 
                 adb_dev = adbutils.adb.device(serial)
-
-                if name is None:
-                    name = f"{time.time_ns()}"
-                trace_path = f"{PHONE_TRACE_DIR}/{name}.pftrace"
-
                 start_time = time.time()
-
                 perfetto_pid = start_perfetto(adb_dev, trace_path)
-
-                trace_record = TraceRecord(
-                    trace_path=trace_path,
-                    perfetto_pid=perfetto_pid,
-                    serial=serial,
-                    description=description,
-                    start_time=start_time,
+            except Exception as exc:
+                failed = TraceRecord(
+                    trace_path, None, serial, description, time.time(), error=f"启动失败：{exc}",
                 )
-
                 with self._state_lock:
-                    self._active_traces[serial] = trace_record
-
-                self.logger.debug(
-                    "[%s] Trace 启动成功：path=%s, pid=%s",
-                    serial,
-                    trace_path,
-                    perfetto_pid,
-                )
-
-                return trace_path
-
-            except Exception:
-                self.logger.exception(
-                    "[%s] Trace 启动失败",
-                    serial,
-                )
-
+                    self._completed_traces.setdefault(serial, []).append(failed)
+                self.logger.exception("[%s] Trace 启动失败：path=%s", serial, trace_path)
                 return None
+
+            with self._state_lock:
+                self._active_traces[serial] = TraceRecord(
+                    trace_path, perfetto_pid, serial, description, start_time,
+                )
+            self.logger.debug("[%s] Trace 启动成功：path=%s, pid=%s", serial, trace_path, perfetto_pid)
+            return trace_path
 
     def stop_trace(self, serial: str) -> str | None:
-        """
-        停止指定设备当前正在采集的 Trace。
+        """手动停止跟踪。
 
-        只有 stop_perfetto 成功后，才会清理活跃状态。
-        停止失败时保留活跃状态，避免错误启动第二份 Trace。
-
-        Args:
-            serial: 设备序列号。
-
-        Returns:
-            成功停止时返回设备端 Trace 路径；
-            无活跃 Trace 或停止失败时返回 None。
+        按 serial 设备序列号停止，建议在 finally 中调用；成功返回路径。
+        停止失败时先检查活动状态，不能假定采集已结束。
+        确认进程退出后释放活动状态。失败原因可从 completed_trace_records 读取。
+        无活动 Trace 或停止失败时返回 None。
         """
 
-        device_lock = self._get_device_lock(serial)
+        path, _ = self._stop_trace(serial, recover=False)
+        return path
 
-        with device_lock:
+    def recover_trace(self, serial: str) -> bool:
+        """在采集范围结束后收尾遗留的 Trace，未正常结束的采样按失败记录。
+
+        确认无活跃采集时返回 True。返回 False 时保留跟踪状态，避免覆盖仍在写入的文件。
+        """
+        _, stopped = self._stop_trace(serial, recover=True)
+        return stopped
+
+    def _stop_trace(self, serial: str, *, recover: bool, discard: bool = False) -> tuple[str | None, bool]:
+        """分别返回完整产物路径和原采集进程是否已退出。"""
+        with self._get_device_lock(serial):
             with self._state_lock:
-                active_trace = self._active_traces.get(serial)
+                active = self._active_traces.get(serial)
+            if active is None:
+                return None, True
 
-            if active_trace is None:
-                self.logger.warning("[%s] 当前没有活跃 Trace，无需停止。", serial)
-                return None
-
+            stopped = True
+            error = "停止失败：采集未按时结束，已在清理时停止" if recover else None
             try:
-                adb_dev = adbutils.adb.device(serial)
-
+                assert active.perfetto_pid is not None
                 stop_perfetto(
-                    device=adb_dev,
-                    perfetto_pid=active_trace.perfetto_pid,
+                    device=adbutils.adb.device(serial),
+                    perfetto_pid=active.perfetto_pid, trace_path=active.trace_path,
                 )
+            except Exception as exc:
+                stopped = isinstance(exc, IncompleteTraceError)
+                error = f"停止失败：{exc}"
+                self.logger.exception("[%s] Trace 停止异常：path=%s", serial, active.trace_path)
 
-                end_time = time.time()
-
-                completed_trace = replace(
-                    active_trace,
-                    end_time=end_time,
-                    duration_seconds=round(end_time - active_trace.start_time, 3),
-                )
-
-                with self._state_lock:
-                    self._active_traces.pop(serial, None)
-                    self._completed_traces.setdefault(serial, []).append(
-                        completed_trace
-                    )
-
-                self.logger.debug(
-                    "[%s] Trace 停止成功：path=%s, pid=%s",
-                    serial,
-                    active_trace.trace_path,
-                    active_trace.perfetto_pid,
-                )
-
-                return active_trace.trace_path
-
-            except Exception:
-                self.logger.exception(
-                    "[%s] Trace 停止失败，保留活跃状态：path=%s, pid=%s",
-                    serial,
-                    active_trace.trace_path,
-                    active_trace.perfetto_pid,
-                )
-                return None
+            # 一旦错过停止时点，重试仅用于释放设备，不能补记成功或重复归档。
+            end = time.time() if stopped else None
+            record = replace(
+                active, error=active.error or error, end_time=end,
+                duration_seconds=round(end - active.start_time, 3) if end is not None else None,
+                discarded=discard and error is None,
+            )
+            with self._state_lock:
+                if stopped:
+                    del self._active_traces[serial]
+                else:
+                    self._active_traces[serial] = record
+                if active.error is None:
+                    self._completed_traces.setdefault(serial, []).append(record)
+            return (None if record.error else record.trace_path), stopped
 
     def is_trace_active(self, serial: str) -> bool:
-        """判断指定设备是否存在框架管理中的活跃 Trace。"""
+        """查询跟踪状态。
+
+        serial 为设备序列号，返回框架是否仍管理该设备的活动采集。
+        """
 
         with self._state_lock:
             return serial in self._active_traces
 
     def get_active_trace_path(self, serial: str) -> str | None:
-        """获取指定设备当前活跃 Trace 的设备端路径。"""
+        """获取当前跟踪文件路径。
+
+        serial 为设备序列号，返回设备端路径，无活动采集返回 None。
+        """
 
         with self._state_lock:
             active_trace = self._active_traces.get(serial)
             return active_trace.trace_path if active_trace else None
 
     def get_active_trace_pid(self, serial: str) -> int | None:
-        """获取指定设备当前活跃 Perfetto 的 PID。"""
+        """获取当前采集进程号。
+
+        serial 为设备序列号，返回 Perfetto PID，无活动采集返回 None。
+        """
 
         with self._state_lock:
             active_trace = self._active_traces.get(serial)
             return active_trace.perfetto_pid if active_trace else None
 
     def stop_all(self) -> None:
-        """停止当前框架管理的所有设备 Trace。"""
+        """停止全部跟踪。
+
+        影响所有托管设备，仅结束当前设备时使用 stop_trace(serial)。
+        """
 
         with self._state_lock:
             serials = list(self._active_traces.keys())
@@ -262,26 +246,18 @@ class TraceCollector:
         self.logger.debug("所有设备的 Trace 停止操作已执行。")
 
     def pull_trace_directory(self, serial: str, local_dir: str | Path) -> Path | None:
-        """
-        将设备端 Perfetto Trace 目录整体拉取到本地。
+        """拉取跟踪目录。
 
-        注意：
-        - 本方法不停止正在运行的 Perfetto。
-        - 调用方应先确保当前设备的 Trace 已停止，
-        否则可能拉取到未写入完成的文件。
-
-        Args:
-            serial: 设备序列号。
-            local_dir: 本地 Trace 保存目录。
-
-        Returns:
-            成功时返回本地实际保存 Trace 的目录；
-            失败时返回 None。
+        serial 为设备序列号，将设备端 Trace 目录复制到电脑 local_dir，返回本地路径或 None。
+        不会自动停止采集，调用方应先确认 Trace 已停止。
         """
 
         device_lock = self._get_device_lock(serial)
 
         with device_lock:
+            if self.is_trace_active(serial):
+                self.logger.warning("[%s] 仍有活跃 Trace，跳过拉取", serial)
+                return None
             try:
                 local_dir = Path(local_dir)
                 local_dir.mkdir(parents=True, exist_ok=True)
@@ -312,36 +288,27 @@ class TraceCollector:
                 return None
 
     def clean_device_traces(self, serial: str) -> bool:
-        """
-        清理设备端 Perfetto Trace 目录中的 .pftrace 文件。
+        """清理设备跟踪目录。
 
-        注意：
-        调用前应确保当前设备没有仍在写入的 Perfetto Trace，
-        否则可能影响正在执行的 Trace。
-
-        Args:
-            serial: 设备序列号。
-
-        Returns:
-            清理成功返回 True，失败返回 False。
+        serial 为设备序列号，删除指定设备采集目录中的 .pftrace 文件，返回是否成功。
+        确保目录内没有仍在写入或待保存的文件。
         """
 
         device_lock = self._get_device_lock(serial)
 
         with device_lock:
+            if self.is_trace_active(serial):
+                self.logger.warning("[%s] 仍有活跃 Trace，跳过目录清理", serial)
+                return False
             try:
-                adb_dev = adbutils.adb.device(serial)
-
                 # PHONE_TRACE_DIR 是框架内部固定目录，不来自外部请求。
-                command = f"rm -f {PHONE_TRACE_DIR}/*.pftrace"
-
-                output = adb_dev.shell(command)
+                output = AdbCommands(serial).shell_checked(f"rm -f {PHONE_TRACE_DIR}/*.pftrace")
 
                 self.logger.debug(
                     "[%s] Trace 目录清理完成：dir=%s, output=%s",
                     serial,
                     PHONE_TRACE_DIR,
-                    output.strip() if output else "",
+                    output,
                 )
 
                 return True
@@ -353,17 +320,20 @@ class TraceCollector:
                 return False
 
     def delete_trace(self, serial: str, trace_path: str) -> bool:
-        """删除指定设备上的单个 Trace 文件。"""
+        """删除单个跟踪文件。
+
+        serial 为设备序列号，trace_path 为设备端路径，返回是否成功；先确认产物已保存。
+        """
 
         device_lock = self._get_device_lock(serial)
 
         with device_lock:
+            if self.get_active_trace_path(serial) == trace_path:
+                self.logger.warning("[%s] 跳过删除活跃 Trace：%s", serial, trace_path)
+                return False
             try:
                 # trace_path 由 start_trace 内部生成；此处仍使用 quote 避免 shell 解析风险。
-                command = f"rm -f {shlex.quote(trace_path)}"
-
-                adb_dev = adbutils.adb.device(serial)
-                adb_dev.shell(command)
+                AdbCommands(serial).shell_checked(f"rm -f {shlex.quote(trace_path)}")
 
                 self.logger.debug("[%s] Trace 文件删除成功：path=%s", serial, trace_path)
                 return True
@@ -375,12 +345,18 @@ class TraceCollector:
                 return False
 
     def completed_trace_records(self, serial: str) -> tuple[TraceRecord, ...]:
-        """返回设备已完成记录的快照；调用方持久化成功后再确认清理。"""
+        """读取待归档的采集记录。
+
+        返回该设备本次快照，记录的 error 非空表示采集失败，持久化后再确认清理。
+        """
         with self._state_lock:
             return tuple(self._completed_traces.get(serial, ()))
 
     def acknowledge_trace_records(self, serial: str, records: tuple[TraceRecord, ...]) -> None:
-        """只移除已成功持久化的快照，保留之后新完成的记录。"""
+        """确认记录已保存。
+
+        serial 为设备序列号，records 传持久化成功的原快照；只移除对应记录，保留之后新完成记录。
+        """
         with self._state_lock:
             remaining = list(self._completed_traces.get(serial, ()))
             for record in records:
@@ -400,13 +376,13 @@ class TraceCollector:
         description: str = "",
         delete_on_error: bool = True,
     ) -> Generator[str, None, None]:
-        """
-        在 with 进入时启动 Trace，退出时停止 Trace。
+        """在操作期间采集 Trace。
 
-        Args:
-            serial: 设备序列号。
-            name: Trace 文件名，不包含 .pftrace 后缀。
-            delete_on_error: with 内发生异常时，停止并删除本次 Trace。
+        用 with tracer.collect(serial, name="action", description="动作说明") as trace_path
+        包围待测操作；serial 为设备序列号，name 为不含 .pftrace 后缀的可选短名。
+        进入时启动并产出设备端 Trace 路径，退出时停止；启动失败或已有活动 Trace 时抛出 RuntimeError。
+        停止失败会写入 completed_trace_records 的 error，保留业务动作的执行结果。
+        with 内异常时先停止；delete_on_error=True 才删除本次已停止的 Trace，随后继续抛出原异常。
         """
 
         trace_path = self.start_trace(serial=serial, name=name, description=description)
@@ -418,8 +394,8 @@ class TraceCollector:
             yield trace_path
 
         except BaseException:
-            # 先停止，避免 Perfetto 仍在写入时就删除文件。
-            stopped_trace_path = self.stop_trace(serial)
+            # 先登记丢弃意图，设备端删除失败也不把本次操作交给分析。
+            stopped_trace_path, _ = self._stop_trace(serial, recover=False, discard=delete_on_error)
 
             if delete_on_error and stopped_trace_path is not None:
                 self.delete_trace(serial=serial, trace_path=stopped_trace_path)

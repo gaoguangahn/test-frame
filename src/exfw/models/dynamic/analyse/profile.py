@@ -1,37 +1,47 @@
-"""动态模型解析 profile：映射仅调用解析库中已存在的方法。"""
-from dataclasses import dataclass
+"""启动前校验文件映射、公开指标方法和 Trace 调用参数。"""
+from inspect import signature
 from pathlib import Path
-from typing import Any
+from typing import Annotated, Any, NotRequired, TypedDict
 
-import yaml
-from metric_parser import LogParser, TraceParser
+from pydantic import AfterValidator
+
+from exfw.project_config import ConfigModel, NonBlank, load_project_config
 
 
-@dataclass(frozen=True)
-class AnalysisProfile:
-    trace: dict[str, list[dict[str, Any]]]
-    log: dict[str, list[str]]
+def _supported_method(name: str, *, trace: bool) -> str:
+    from .engine import LogParser, TraceParser
+
+    parser = TraceParser if trace else LogParser
+    if name.startswith("_") or not callable(getattr(parser, name, None)):
+        raise ValueError(f"解析器不支持指标：{name!r}")
+    return name
+
+
+LogMethod = Annotated[str, AfterValidator(lambda name: _supported_method(name, trace=False))]
+TraceMethod = Annotated[str, AfterValidator(lambda name: _supported_method(name, trace=True))]
+
+
+class TraceMetric(TypedDict):
+    metric: TraceMethod
+    params: NotRequired[dict[str, Any]]
+
+
+def _check_params(config: TraceMetric) -> TraceMetric:
+    from .engine import TraceParser
+
+    name = config["metric"]
+    try:
+        # 仅绑定公开方法的参数，校验时无需启动 Perfetto。
+        signature(getattr(TraceParser, name)).bind(None, **config.get("params", {}))
+    except TypeError as exc:
+        raise ValueError(f"指标 {name} 参数错误：{exc}") from exc
+    return config
+
+
+class AnalysisProfile(ConfigModel, frozen=True):
+    trace: dict[NonBlank, list[Annotated[TraceMetric, AfterValidator(_check_params)]]]
+    log: dict[NonBlank, list[LogMethod]]
 
 
 def load_analysis_profile(path: Path | None = None) -> AnalysisProfile:
-    path = path or Path(__file__).with_name("profile.yaml")
-    raw = yaml.safe_load(path.read_text(encoding="utf-8"))
-    if not isinstance(raw, dict) or set(raw) != {"trace", "log"}:
-        raise ValueError(f"解析 profile 须包含 trace 和 log：{path}")
-    for category, parser in (("trace", TraceParser), ("log", LogParser)):
-        mapping = raw[category]
-        if not isinstance(mapping, dict):
-            raise ValueError(f"解析 profile {category} 必须是映射")
-        for key, metrics in mapping.items():
-            if not isinstance(key, str) or not key or not isinstance(metrics, list):
-                raise ValueError(f"解析 profile {category} 条目无效：{key!r}")
-            for item in metrics:
-                if category == "trace":
-                    if not isinstance(item, dict) or set(item) - {"metric", "params"} or not isinstance(item.get("params", {}), dict):
-                        raise ValueError(f"Trace 指标配置无效：{item!r}")
-                    metric = item.get("metric")
-                else:
-                    metric = item
-                if not isinstance(metric, str) or metric.startswith("_") or not callable(getattr(parser, metric, None)):
-                    raise ValueError(f"解析器不支持指标：{metric!r}")
-    return AnalysisProfile(trace=raw["trace"], log=raw["log"])
+    return load_project_config(path or Path(__file__).with_name("profile.yaml"), AnalysisProfile)

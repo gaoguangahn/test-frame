@@ -1,40 +1,107 @@
-# IDE / editor
-.idea/
-.vscode/
-*.swp
-*.swo
-*~
+# 本地业务用例、客户资源和临时脚本。框架回归测试保留在 tools/ 下。
+/tests/
+/test.py
+/.git-sandbox-backup/
 
-# OS files
-.DS_Store
-Thumbs.db
+# 依赖源和访问权限因人而异，沿用项目约定在本地生成锁文件。
+uv.lock
 
-# Python cache / bytecode
+# EXFW 运行产物
+outputs/
+debug_runs/
+/results/
+output/
+artifacts/
+reports/
+bvl/
+tmp/
+temp/
+/.tmp/
+*.tmp
+*.log
+*.log.[0-9]*
+
+# 自定义输出目录下也可能生成的结果、报告和 Trace
+session_result.json
+task_result.json
+main_device_info.json
+parsed_results.json
+*.xlsx
+*.xlsm
+*.pftrace
+*.trace
+*.perfetto-trace
+
+# 本地记忆、草稿和会话。保留团队共用的 MCP 和 Hook 配置。
+/.ai-memory/
+/ai/candidates/
+/.agent/
+/.codex/*
+!/.codex/config.toml
+!/.codex/hooks.json
+/.claude/*
+!/.claude/settings.json
+/.agents/*
+
+# 与 tools/sync_skills.py 一致，只同步两个 Skill 的入口、参考文档和脚本。
+!/.agents/skills/
+/.agents/skills/**
+!/.agents/skills/generate-case/
+!/.agents/skills/debug-case/
+!/.agents/skills/*/SKILL.md
+!/.agents/skills/*/references/
+!/.agents/skills/*/references/**/
+!/.agents/skills/*/references/**/*.md
+!/.agents/skills/*/scripts/
+!/.agents/skills/*/scripts/*.py
+
+!/.claude/skills/
+/.claude/skills/**
+!/.claude/skills/generate-case/
+!/.claude/skills/debug-case/
+!/.claude/skills/*/SKILL.md
+!/.claude/skills/*/references/
+!/.claude/skills/*/references/**/
+!/.claude/skills/*/references/**/*.md
+!/.claude/skills/*/scripts/
+!/.claude/skills/*/scripts/*.py
+
+# 本机配置。共享 project.yaml，个人测试床可用 --project-config project.local.yaml。
+.env
+.env.*
+!.env.example
+!.env.template
+*.local
+*.local.*
+/src/exfw/agent/agent_model.ini
+/src/exfw/aw/ai/ai.ini
+
+# 虚拟环境和本地解释器
+.venv/
+.venv-*/
+venv/
+env/
+ENV/
+python310/
+
+# Python 缓存和构建产物，包含 Skill 目录中的缓存
 __pycache__/
 *.py[cod]
 *$py.class
+.cache/
 .pytest_cache/
 .uv-cache/
 .mypy_cache/
 .ruff_cache/
 .pyre/
 .hypothesis/
-
-# Python build outputs
 build/
 dist/
 *.egg-info/
 .eggs/
 *.egg
 
-# Virtual environments / local interpreters
-.venv/
-venv/
-env/
-ENV/
-python310/
-
-# Coverage / test reports
+# 测试覆盖率
 .coverage
 .coverage.*
 coverage.xml
@@ -42,78 +109,13 @@ htmlcov/
 .tox/
 .nox/
 
-# Local environment / secrets
-.env
-.env.*
-*.local
-/src/exfw/agent/agent_model.ini
-/src/exfw/aw/ai/ai.ini
-
-# Runtime logs
-*.log
-
-# EXFW generated artifacts
-outputs/
-debug_runs/
-/results/
-output/
-artifacts/
-reports/
-tmp/
-temp/
-bvl/
-
-# Generated report files
-*.xlsx
-*.xlsm
-
-# Large trace artifacts
-*.pftrace
-*.trace
-
-# Local agent and Skill directories
-/.agent/
-/.agents/*
-!/.agents/skills/
-/.agents/skills/*
-!/.agents/skills/generate-case/
-/.agents/skills/generate-case/*
-!/.agents/skills/generate-case/SKILL.md
-!/.agents/skills/debug-case/
-/.agents/skills/debug-case/*
-!/.agents/skills/debug-case/SKILL.md
-!/.agents/skills/dreaming/
-/.agents/skills/dreaming/*
-!/.agents/skills/dreaming/SKILL.md
-/.ai-memory/
-/.claude/*
-!/.claude/settings.json
-!/.claude/skills/
-/.claude/skills/*
-!/.claude/skills/generate-case/
-/.claude/skills/generate-case/*
-!/.claude/skills/generate-case/SKILL.md
-!/.claude/skills/debug-case/
-/.claude/skills/debug-case/*
-!/.claude/skills/debug-case/SKILL.md
-!/.claude/skills/dreaming/
-/.claude/skills/dreaming/*
-!/.claude/skills/dreaming/SKILL.md
-
-# Local AI authoring preferences
-/ai/knowledge/preferences.local.md
-
-# Legacy local notes may contain private test data
-/ai/candidates/
-
-# Local scratch scripts
-/test.py
-
-# uv local lock file (team members may use different indexes / permissions)
-uv.lock
-
-# Local/customer test scripts; keep framework code under src/ as the shared part
-/tests/
-
-# Backup of the original sandbox-owned Git directory
-/.git-sandbox-backup/
+# 编辑器和系统临时文件
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+~$*
+.DS_Store
+Thumbs.db
+Desktop.ini

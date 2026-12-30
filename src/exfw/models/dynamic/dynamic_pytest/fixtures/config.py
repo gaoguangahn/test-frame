@@ -1,12 +1,9 @@
 from __future__ import annotations
 
-from pathlib import Path
-
 import pytest
 
-from exfw.models.dynamic.dynamic_pytest.config import DynamicModelConfig
+from exfw.models.dynamic.config import DynamicModelConfig
 from exfw.models.dynamic.dynamic_pytest.runtime import get_dynamic_model_runtime
-from exfw.pytest_framework.core.runtime import EXFW_RUN_CONFIG_KEY
 
 
 @pytest.fixture(scope="session")

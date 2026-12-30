@@ -6,7 +6,7 @@ from dataclasses import dataclass
 
 import pytest
 
-from exfw.aw.device import AdbDriver, DeviceType
+from exfw.aw.device import AdbDriver
 from exfw.aw.device.errors import DeviceUnavailableError
 from exfw.pytest_framework.core.device_session import DeviceSession
 from exfw.pytest_framework.core.runtime import DeviceSpec
@@ -40,19 +40,6 @@ class TestbedDevices(Mapping[str, AdbDriver]):
         return name in self._devices
 
 
-def _to_device_type(driver_name: str) -> DeviceType:
-    """将 YAML 的 driver 字段转换为设备类型枚举。"""
-    normalized_name = driver_name.strip().lower()
-
-    try:
-        return DeviceType(normalized_name)
-    except ValueError as error:
-        supported_drivers = ", ".join(device_type.value for device_type in DeviceType)
-        raise ValueError(
-            f"不支持的设备驱动类型：{driver_name}；当前支持：{supported_drivers}"
-        ) from error
-
-
 @pytest.fixture(scope="session")
 def device_specs(run_config) -> tuple[DeviceSpec, ...]:
     """获取本次执行选中的设备静态配置，不会连接设备。"""
@@ -77,7 +64,7 @@ def devices(
 ) -> TestbedDevices:
     """逐台连接测试床设备，独立保存每台设备的连接结果。"""
     logger = logging.getLogger("exfw.fixture.devices")
-    planned = [(spec, _to_device_type(spec.driver)) for spec in device_specs]
+    planned = [(spec, DeviceSession.driver_type(spec.driver)) for spec in device_specs]
     entries: dict[str, AdbDriver | _ConnectionFailure] = {}
 
     for spec, device_type in planned:

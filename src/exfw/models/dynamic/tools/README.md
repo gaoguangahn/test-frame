@@ -1,115 +1,42 @@
-﻿# dynamic tools 使用说明
+﻿# 离线重解析
 
-本目录用于放置 dynamic 模型相关的离线维护工具。目前主要包含：
+只修改了 Excel 布局或统计公式时，直接[重新出表](../README.md#查看结果和生成报告)。修改了解析算法、开启了新的日志指标，或原任务只采集未解析时，按下面两步操作。
 
-- `reparse_case_results.py`：历史测试结果重解析工具。
+## 1. 重算整个任务
 
-## reparse_case_results.py
+保留各测试床的 `session_result.json`、原始日志和 Trace。复制历史任务时一起复制任务清单和各床目录。命令在工程根目录执行，`--task-dir` 指向各测试床的父目录。
 
-### 用途
-
-当已经有一套旧的 dynamic 测试结果目录，但后续更新了解析包、解析策略或 dispatcher 配置时，可以使用该工具对旧的 `logs` / `traces` 重新解析，结果仅保存在本地。
-
-它不会重新执行测试用例，只会基于历史产物重新生成：
-
-- `log_result`
-- `trace_result`
-
-### 数据来源
-
-工具输入的是 dynamic runner 输出目录，例如：
-
-```text
-outputs/dynamic2
+```powershell
+$task = "outputs/dynamic-clo-001"
+uv run python -m exfw.models.dynamic.tools.reparse_case_results --task-dir $task --output-name parsed_results_v2.json
 ```
 
-目录中需要存在：
+- 处理全部测试床、全部轮次、轮次日志和用例数据。具体指标由当前[解析配置](../analyse/profile.yaml)决定。采集了 EventsLog 时，可把 `events_log: []` 改为 `events_log: [parse_events_log]` 后重算。
+- `--output-name` 只填新 JSON 文件名。每床各生成一份，同名文件已存在时换个名称。原始会话、原解析结果和原报告保持不变。
+- 终端显示每床的结果文件和异常项数。没有目标事件可以正常返回空结果。解析有异常时仍保留成功的明细，命令返回 1，具体原因见新文件中的 `error`。
+- 旧版按用例导出的 `after_payload.json` 已取消。重新出表需要本次生成的整床解析文件。
 
-```text
-task_result.json
-<serial-or-task-dir>/session_result.json
-<case artifact_dir>/logs
-<case artifact_dir>/traces
+## 2. 用新文件出对照报告
+
+```powershell
+uv run python -m exfw.models.dynamic.report --task-dir $task --parsed-filename parsed_results_v2.json --output "$task/report_v2.xlsx"
 ```
 
-工具会复用项目已有的数据发现逻辑读取：
+`--parsed-filename` 与上一步的 `--output-name` 保持一致。某个入选测试床的文件不存在、不可读或与原会话不匹配时，命令会报错。指定新文件时不更新 `bd_jank/`，执行 HTML 仍反映原测试时的状态。
 
-- `task_result.json`
-- `session_result.json`
-- 每个 case 的 `artifact_dir`
-- 每个 case 的 `logs` 和 `traces` 目录
-
-### 使用的解析逻辑
-
-工具会复用当前代码中的解析器：
+## 在 Python 中调用
 
 ```python
-LogParserDispatcher
-TraceParserDispatcher
+from pathlib import Path
+
+from exfw.models.dynamic.tools.reparse_case_results import reparse_task
+from exfw.models.dynamic.report.report_generate import generate_performance_report
+
+task = Path("outputs/dynamic-clo-001")
+name = "parsed_results_v3.json"
+errors = reparse_task(task, output_name=name)
+if not errors:
+    generate_performance_report(task, task / "report_v3.xlsx", parsed_filename=name)
 ```
 
-因此它使用的是你当前工作区安装/引用的最新解析包和最新 dispatcher 配置。
-
-如果 dispatcher 里已经注释掉某些指标，那么重解析后的结果也不会再包含那些指标。
-
----
-
-## 常用命令
-
-### 1. 查看帮助
-
-```powershell
-.\.venv\Scripts\python.exe -m exfw.models.dynamic.tools.reparse_case_results --help
-```
-
-### 2. 只做本地重解析，不访问服务端
-
-这是默认安全模式，不会更新数据库。
-
-```powershell
-.\.venv\Scripts\python.exe -m exfw.models.dynamic.tools.reparse_case_results `
-  --runner-output-dir outputs\dynamic2 `
-  --mode all
-```
-
-默认会在 runner 输出目录下生成备份目录：
-
-```text
-outputs/dynamic2/reparse_outputs/<timestamp>/
-```
-
-其中包含：
-
-```text
-summary.json
-<case>/after_payload.json
-```
-
-### 3. 只重解析 trace
-
-```powershell
-.\.venv\Scripts\python.exe -m exfw.models.dynamic.tools.reparse_case_results `
-  --runner-output-dir outputs\dynamic2 `
-  --mode trace
-```
-
-### 4. 只重解析 log
-
-```powershell
-.\.venv\Scripts\python.exe -m exfw.models.dynamic.tools.reparse_case_results `
-  --runner-output-dir outputs\dynamic2 `
-  --mode log
-```
-
-### 5. 只处理某个设备、某轮、某个 case
-
-可先小范围验证解析结果。
-
-```powershell
-.\.venv\Scripts\python.exe -m exfw.models.dynamic.tools.reparse_case_results `
-  --runner-output-dir outputs\dynamic2 `
-  --serial ASPS015928000498 `
-  --round 1 `
-  --case test_camera `
-  --mode all
-```
+另一个维护工具 [patch_trace_records.py](patch_trace_records.py) 用于修正历史 Trace 时间，可用 `--dry-run` 预览。正常重解析无需执行。

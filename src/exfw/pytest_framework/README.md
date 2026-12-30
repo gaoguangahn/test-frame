@@ -11,7 +11,11 @@
 - 支持按测试套多轮执行；
 - 为业务测试模型提供 round 生命周期扩展点。
 
-它不应该直接包含动态模型、回放模型等业务专属逻辑。业务模型如果需要额外配置或能力，应在自己的插件中从 `RunConfig.project_config` 读取自己的 namespace。
+动态模型、回放模型等业务逻辑与专属配置留在各自模型内。
+
+本仓库采用 pytest 的 `--import-mode=importlib`，允许不同目录使用同名用例文件。跨文件共享代码请使用明确的模块路径或就近定义 fixture。默认收集跳过已迁出的 `tests/ui_adaptation` 目录。
+
+配置文件、设备和模型的校验规则见[项目配置](#项目配置)。动态用例在创建任务目录前校验采集、解析、上传和步骤配置，普通用例不读取这些动态选项。
 
 ---
 
@@ -22,6 +26,7 @@ exfw.pytest_framework/
   __init__.py
   plugin.py
   base_case.py
+  device_case.py
   step.py
 
   core/
@@ -64,7 +69,7 @@ exfw.pytest_framework/
 | 文件 | 职责 |
 |---|---|
 | `runtime.py` | 定义 `RunConfig`、`DeviceSpec` 和 pytest stash key。 |
-| `config_loader.py` | 读取 YAML 项目配置，解析 testbed 设备列表。 |
+| `config_loader.py` | 在[项目配置](../project_config.py)基础上校验设备列表并选择测试床。 |
 | `artifacts.py` | 构造 run/case 级产物目录和用例结果路径。 |
 | `logging_setup.py` | 初始化 `exfw` logger 的控制台和文件输出。 |
 | `path.py` | 路径、文件名安全化工具。 |
@@ -93,11 +98,11 @@ exfw.pytest_framework/
 |---|---|
 | `tasks.py` | 定义 `RoundContext` 和 `RoundTask` 协议。 |
 | `runner.py` | 管理 round 生命周期任务，执行 `before_round()` / `after_round()`。 |
-| `scheduler.py` | 在配置 `execution.rounds` 时接管 pytest 执行循环，实现多轮执行和 round fixture 生命周期控制。 |
+| `scheduler.py` | 仅显式启用整套调度时接管 pytest 循环并管理轮次生命周期。 |
 
 ## 如何启用
 
-项目根目录或测试目录的 `conftest.py` 加载：
+在项目或测试套的顶层 `conftest.py` 注册通用插件。
 
 ```python
 pytest_plugins = [
@@ -105,7 +110,35 @@ pytest_plugins = [
 ]
 ```
 
-动态模型、回放模型等业务插件应在此基础上再加载自己的 pytest 插件。
+动态模型在同一顶层文件追加 `exfw.models.dynamic.dynamic_pytest.plugin`，子目录勿重复声明 `pytest_plugins`。插件可一起加载，服务按筛选后的用例启用。混合目录可只收集，运行时按路径或 `-k` 选择同一种布局。只收集、空选择或通常的收集失败不会创建任务目录。
+
+### 如何组织 fixture
+
+| 复用范围 | 放置位置 |
+|---|---|
+| 单个类或文件 | 类内或当前文件的普通 `@pytest.fixture` |
+| 同一目录树的多个文件 | 最近的公共目录下的 `conftest.py`，子目录可覆盖，兄弟目录互不影响 |
+| 每条模型用例都需要的设备能力 | 模型基类继承 `DeviceCase`，在基类 fixture 中创建和释放模型对象 |
+| 命令行参数、收集钩子、整轮任务或会话报告 | 需要时才写独立插件，在测试套顶层注册 |
+
+例如，只有亮度目录中的部分用例需要暂时关闭自动亮度。把准备和恢复放在该目录的 `conftest.py` 中。
+
+```python
+import pytest
+
+
+@pytest.fixture
+def manual_brightness(request):
+    display = request.instance.device.display
+    original = display.get_auto_brightness()
+    try:
+        display.set_auto_brightness(False)
+        yield
+    finally:
+        display.set_auto_brightness(original)
+```
+
+在 `DisplayCase` 子类的方法参数中请求 `manual_brightness` 即可。普通函数级 fixture 运行时，基类已经注入设备和模型能力，可用 `request.instance.step(...)` 记录步骤。类内 fixture 可直接使用 `self`。`yield` 后的恢复先于模型资源释放。新增此类业务 fixture 无需声明 `_inject_*` 或 `step_recorder`，也无需改顶层插件列表。
 
 ---
 
@@ -116,34 +149,30 @@ pytest_plugins = [
 | 参数 | 说明 |
 |---|---|
 | `--project-config PATH` | 项目 YAML 路径；默认从 pytest 根目录向上查找 `project.yaml`。 |
-| `--testbed NAME` | 选择配置文件中的测试床。 |
-| `--task-id ID` | 指定批次任务 ID，省略时自动生成。 |
+| `--testbed NAME` | 设备用例单床自动选，多床需显式指定。无设备用例可不选。 |
+| `--task-id ID` | 为外部批次中的各床传入同一任务 ID，并分床写入。省略时自动生成 ID。 |
+| `--exfw-rounds N` | 通用、显示模型和调试回放按整套执行 N 轮，N 为正整数。 |
 
-在 YAML 顶层设置 `execution: {output_dir: artifacts, name: demo, rounds: 3}`。
-
-示例：
+通用模型可在 YAML 顶层设置 `execution: {output_dir: artifacts, name: demo}`。通用与显示模型需要整套多轮时，请将以前依赖全局 `execution.rounds` 的启动命令改为以下形式。
 
 ```bash
-pytest test_models/dynamic_model/tests \
-  --project-config project.yaml \
-  --testbed lab_a \
-  --task-id 10086
+pytest tests/generic --project-config project.yaml --testbed lab_a --exfw-rounds 3
 ```
 
 ---
 
 ## 项目配置
 
-默认从 pytest 根目录向上查找 `project.yaml`，也可通过 `--project-config` 指定。相对路径以配置文件所在目录为基准。
+加载 EXFW 插件时必须有项目配置文件。默认从 pytest 根目录向上查找 `project.yaml`，也可用 `--project-config PATH` 指定其他文件。YAML 中的相对路径以文件所在目录为基准。
 
-示例：
+普通无设备测试最小配置为 `{}`，空文档也按 `{}` 处理。顶层只允许 `execution`、`testbeds` 和 `test_models`。下面是单床设备用例的配置示例。
 
 ```yaml
 testbeds:
   lab_a:
     devices:
       - name: main
-        serial: ASPS015928000498
+        serial: "YOUR_SERIAL"
         model: BVL
         driver: adb
 ```
@@ -152,32 +181,32 @@ testbeds:
 
 | 字段 | 说明 |
 |---|---|
+| `execution.output_dir` | 输出根目录，默认 `outputs`。 |
+| `execution.name` | 单级任务目录名。直接 pytest 省略时自动生成唯一目录，动态 runner 必填。 |
+| `execution.rounds` | 可省略。填写时必须是正整数。动态正式执行默认一轮，通用和显示模型仅按 `--exfw-rounds N` 启用整套调度。 |
 | `testbeds.<name>.devices` | 测试床设备列表。 |
 | `devices[].name` | 设备逻辑名称，例如 `main`。 |
 | `devices[].serial` | 设备序列号。 |
-| `devices[].model` | 设备型号。 |
+| `devices[].model` | 可选的设备型号。 |
 | `devices[].driver` | 设备驱动类型，例如 `adb`。 |
+
+加载时拒绝重复的 YAML 键。Pydantic v2 按字段严格校验。看到「配置校验失败，共 N 项」时，按文件名和每行字段路径修正。看到「未知配置项」时，先检查拼写、缩进和旧版字段。
+
+- 写 `rounds: 2`，省略时删除整行。`rounds:`、`null`、`0`、`"2"` 和布尔值都会报错。开关请写 `true` 或 `false`，带引号的字符串会报错。
+- 设备角色和序列号使用首尾无空格的非空字符串。同一床内角色和序列号各自唯一。纯数字序列号用引号包住，驱动须有实际连接实现。
 
 ### 业务模型扩展配置
 
-`exfw.pytest_framework` 会完整保留原始项目配置到：
-
-```python
-run_config.project_config
-```
-
-业务插件可以读取自己的 namespace，例如：
+模型在 `test_models` 下定义自己的配置段。需要独立插件的模型通过 `read_run_config(session, schema)` 同时取得通用运行参数和校验后的项目配置。以下片段开启动态模型的步骤截图。
 
 ```yaml
 test_models:
   dynamic_model:
     steps:
       screenshot: true
-      picture_dir: pictures
-      filename_max_length: 80
 ```
 
-注意：`exfw.pytest_framework` 不解析业务模型配置，只负责统一读取和传递。
+模型专属字段由对应模型校验。动态模型的正式批次、调试和旧配置迁移见[动态模型使用指南](../models/dynamic/README.md)。
 
 ---
 
@@ -198,7 +227,8 @@ run_config.config_path
 run_config.testbed_name
 run_config.device_specs
 run_config.output_dir
-run_config.project_config
+run_config.task_name
+run_config.rounds
 ```
 
 用法：
@@ -283,7 +313,7 @@ def test_device(devices):
 
 当前轮次编号。
 
-未启用 `execution.rounds` 时默认为 `1`。
+通用会话默认是 `None`。启用整套调度后从 1 开始，动态模型未启用整套调度时仍保留编号 1。
 
 ```python
 def test_round(current_round):
@@ -309,6 +339,7 @@ case_artifacts.root_dir
 case_artifacts.run_dir
 case_artifacts.case_dir
 case_artifacts.round_no
+case_artifacts.repeat_no
 case_artifacts.case_id
 ```
 
@@ -410,9 +441,10 @@ Step("滑动列表", op_type="swipe", direction="up")
 如果业务模型需要增强，可以在自己的基类中封装：
 
 ```python
-from exfw.pytest_framework import Step
+from exfw.pytest_framework import DeviceCase, Step
 
-class DynamicCase(BaseTestCase):
+
+class ExampleCase(DeviceCase):
     def step(self, description: str, **extra):
         # 业务增强，例如截图
         return Step(description, **extra)
@@ -445,7 +477,7 @@ class TestDemo(BaseTestCase):
     def test_demo(self):
         self.test_logger.info("开始")
         Step("执行步骤")
-        assert self.current_round >= 1
+        assert self.current_round is None or self.current_round >= 1
 ```
 
 注意：`BaseTestCase` 不注入 `devices`，因为连接设备是有副作用的。需要设备的用例应显式声明 fixture：
@@ -457,48 +489,70 @@ class TestDevice(BaseTestCase):
         main.home()
 ```
 
-需要通用设备选择和步骤记录时继承 `DeviceCase`，例如 GenericCase 和 DisplayCase。自定义设备注入的业务模型可以继承 `BaseTestCase` 并封装自己的能力，例如动态模型的截图 step、弹窗处理、键盘能力等。
+### 设备用例 DeviceCase
+
+`GenericCase`、`DisplayCase` 和 `DynamicCase` 都继承 `DeviceCase`。`self.devices` 与测试方法注入的 `devices` 是同一份原始驱动映射。默认的 `self.device` 优先取 `main`，缺少 `main` 时可取唯一设备。多机且没有 `main` 时，通用用例可按角色使用 `self.devices`。
+
+[AW 的等待器和弹窗处理器](../aw/README.md#页面等待与遮挡)由用例、业务 fixture 或模型按需创建，可分别绑定多台设备。`DeviceCase` 不持有这两个实例。
+
+直接继承 `DeviceCase` 时，`self.device` 的类型是 `AdbDriver`。需要包装主机的模型通过类型参数声明包装类型，并覆写 `device` 属性。例如 `DynamicCase(DeviceCase[DynamicDevice])` 要求配置 `main`，为每条用例创建独立的 `DynamicDevice`。动态用例继续继承 `DynamicCase` 即可。
+
+只有 `DynamicCase` 默认提供主机的 `self.page_waiter` 和 `self.popup_handler`，两者共用当前用例的包装设备。辅助机经 `self.devices["辅助角色名"]` 使用原始 AW 能力。
 
 ---
 
 ## Session 和用例结果
 
-每次 pytest session 在输出根目录写入 `session_result.json`。通用数据类位于 `result/models.py`，包括 session、轮次和用例结果；`result/store.py` 负责线程安全的合并与原子写入。业务模型通过各层的 `extensions` 命名空间补充数据，无设备测试同样可以使用。
+每次实际运行会在会话目录写入 `session_result.json`。通用模型使用版本 3 的 `case` 布局。以下只列出部分字段。
 
 ```json
 {
-  "schema_version": 2,
+  "schema_version": 3,
+  "artifact_layout": "case",
+  "task_id": "demo",
   "summary": {"total": 1, "passed": 1},
-  "rounds": [{
-    "round": 1,
-    "cases": [{
-      "case_id": "TestDemo_test_demo",
-      "nodeid": "tests/test_demo.py::TestDemo::test_demo",
-      "case_name": "test_demo",
-      "outcome": "passed",
-      "steps": [],
-      "artifacts": {"case_dir": "round_001/TestDemo_test_demo"},
-      "extensions": {}
-    }],
+  "cases": [{
+    "case_id": "test_demo_53ca8fa1",
+    "nodeid": "tests/test_demo.py::test_demo",
+    "outcome": "passed",
+    "steps": [],
+    "artifacts": {"case_dir": "test_demo_53ca8fa1"},
     "extensions": {}
-  }],
-  "extensions": {}
+  }]
 }
 ```
 
-用例 teardown 后写入最终执行结果，setup 失败或跳过时也会记录。模型在结果产生前或之后写入扩展时，store 按轮次和 case id 合并，不会覆盖用例执行信息。
+每次执行一条记录。只在实际启用时保存 `round` 与 `repeat`。同一次执行的 setup、call、teardown 合为最终结果，setup 失败或跳过时也会记录。模型用 `update_case_extension` 补充信息时，传入本次的 `round_no`、`case_id`、原始 nodeid 及 `repeat=case_artifacts.repeat_no`。动态模型继续使用版本 2 的 `round` 布局和 `rounds[].cases[]`。
+
+### 结果何时写入
+
+[SessionResultStore](result/store.py) 在执行前创建空会话，收到每条用例的 teardown 报告后保存最终结果，会话结束时保存退出码和耗时。每次保存都用同目录临时文件原子替换完整的 `session_result.json`。
+
+`update_case_extension`、`update_round_extension` 和 `update_extension` 默认将扩展字段暂存在内存中，随下一次 `set_case()` 或 `finish()` 一并写入。更新时传入 `flush=True` 可立即保存本次更新和此前暂存的内容，例如在释放 Trace 前写入采集清单。保存失败时，内存仍保留此前暂存的内容。进程意外退出时，上一次成功保存的文件仍可读取，尚在内存中的更新可能丢失。
 
 ---
 
 ## 多轮执行能力
 
-配置 `execution.rounds` 后，`RoundSchedulerPlugin` 会接管 pytest 默认执行循环。
+通用会话默认使用 pytest 原生循环。使用 `--exfw-rounds 2` 会让整套用例跑两轮。动态 pytest 正式执行和 runner 使用 `execution.rounds`，省略等同于 `1`。是否执行轮级和用例级性能采集由动态模型的 `capture.enabled` 决定。
 
-示例：
+每轮为普通测试方法重新创建用例实例，隔离上轮的实例属性、捕获输出、步骤和报告属性。需要跨轮复用设备连接等资源时使用 session 级 fixture。
 
-```bash
-pytest tests --project-config project.yaml
+公共插件按 `RunConfig.rounds` 决定是否启动轮次调度。`artifact_layout` 只决定结果格式。动态插件在用例筛选后校验主设备和调度约束，配置按床归档的路径，并把最终运行配置交给公共插件。其他设备模型一般直接使用公共默认值。
+
+加载 `-p exfw.debug.plugin` 后默认执行一遍。复现跨轮问题时用 `--exfw-rounds N` 指定本次调试轮数，无需改 YAML。调试在首错后停止并执行清理。动态调试还会关闭性能采集、解析和上传。
+
+通用模型可在单条测试方法上加 `@pytest.mark.exfw_repeat(3)`，框架通过 pytest 参数化连续执行三次。同一业务参数的重复执行共用一个逻辑用例目录，原始 nodeid 保留重复序号。只重复一个操作时可以在脚本内循环，整条用例仍只有一份结果。
+
+```python
+import pytest
+
+@pytest.mark.exfw_repeat(3)
+def test_search(case_artifacts):
+    assert case_artifacts.repeat_no in (1, 2, 3)
 ```
+
+开启两轮且只有 B 重复三次时，每轮执行 A、B、B、B、C，两轮共十条结果。配置为单次重复时按普通用例执行。
 
 执行顺序：
 
@@ -616,21 +670,18 @@ context.rounds
 
 ## 产物目录规则
 
-```text
-outputs/
-  <测试床名>/
-    session_result.json
-    ai/
-      <case_id>.json            # 使用 AI 时生成，各轮共用
-    round_001/
-      <case_id>/                # 截图、日志等原始产物
-```
+通用会话在 `<output_dir>/<任务名>/` 保存 `execution.log` 和 `session_result.json`。根目录默认是 YAML 所在目录下的 `outputs`。任务名省略时自动分配独立目录，显式命名时禁止覆盖。调试使用 `debug_runs/<独立编号>/`。
 
-截图、日志等产物由实际写入方创建用例目录。未传 `execution.rounds` 时执行一次，用例产物仍归入 `round_001`。无设备会话直接使用结果根目录。同一测试床的调试目录可复用，历史产物会留在原位置。
+| 运行方式 | 用例附件相对路径 |
+| --- | --- |
+| 普通单床或无设备 | `<case_id>/` |
+| 单条重复 | `<case_id>/repeat_001/` |
+| 整套多轮 | `round_001/<case_id>/` |
+| 两者组合 | `round_001/<case_id>/repeat_001/` |
+| 外部多床批次 | 在上述路径前增加 `<床名>/`，每床独立保存日志和会话结果 |
+| 动态用例 | 保留 `<床名>/round_001/<case_id>/`，单床和省略轮数也保留 |
 
-### case id 规则
-
-`case_id` 由用例名和完整 pytest nodeid 的短哈希组成，例如 `test_ai_27b121ec`。同名用例可通过哈希区分，文件名会经过安全化处理。
+`case_id` 来自用例名和逻辑 nodeid 的短摘要。测试和模型只需向 `case_artifacts.case_dir` 写入。目录按需创建，额外产物可登记到 `case_artifacts.directories["名称"]`，结果中按会话目录保存相对路径。使用 AI 时 `ai/` 记录按用例与重复序号区分，同一用例跨轮复用。
 
 ---
 
@@ -658,14 +709,7 @@ outputs/
 - 回放模型专属恢复策略；
 - 具体业务 case 的判断逻辑。
 
-业务模型需要扩展时，推荐模式是：
-
-```text
-exfw.pytest_framework 负责通用上下文和机制
-业务模型插件读取 run_config.project_config 中自己的 namespace
-业务模型基类封装自己的用例写法
-业务模型 reporter/parser/uploader 处理自己的结果协议
-```
+新增模型先按[复用范围](#如何组织-fixture)组织 fixture，动态模型的整轮采集和会话上报按需由独立插件处理。
 
 ---
 
@@ -686,7 +730,7 @@ exfw.pytest_framework 负责通用上下文和机制
    业务 task 不应直接读取 pytest stash key。
 
 5. **业务配置放在自己的 namespace**  
-   例如 `test_models.dynamic_model`。`exfw.pytest_framework` 只读取和保留完整配置，不解析业务字段。
+   例如 `test_models.dynamic_model`。公共层校验执行参数和测试床，业务字段由对应模型校验。
 
 6. **通用 Step 保持轻量**  
    通用 `Step()` 只记录描述、时间和 extra 字段。截图、上传、业务统计应由业务模型封装。
@@ -697,10 +741,10 @@ exfw.pytest_framework 负责通用上下文和机制
 8. **修改 result 结构时同步更新本文档**  
    `session_result.json` 是业务模型和报告工具的重要接口。
 
-9. **新增 fixture 时放到 `fixtures/` 并在 `plugin.py` 的 `pytest_plugins` 中注册**。
+9. **新增框架通用 fixture** 时放到 `fixtures/`，新模块由公共插件注册。
 
 10. **新增通用能力前先确认是否真的通用**  
-    如果只服务某个测试模型，应放到该模型自己的 pytest 插件中。
+    模型专属能力放在模型基类或本地 fixture 中，确需 pytest 钩子时再引入插件。
 
 ## 日志输出
 

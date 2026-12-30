@@ -2,132 +2,95 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Generator
-from pathlib import Path
 from typing import Any
 
 import pytest
 
-from exfw.models.dynamic.capture.service import (
-    DynamicModelCaptureService,
-)
+from exfw.models.dynamic.capture.service import DynamicModelCaptureService
 from exfw.models.dynamic.dynamic_pytest.runtime import get_dynamic_model_runtime
 from exfw.models.dynamic.result import DynamicResultProcessor
 from exfw.pytest_framework.core.artifacts import CaseArtifacts
-from exfw.pytest_framework.core.runtime import DeviceSpec
 from exfw.pytest_framework.core.time_context import CaseTimeContext
-from exfw.pytest_framework.result.store import get_session_result_store
+
+_logger = logging.getLogger("exfw.fixture.dynamic_model_capture")
 
 
 @pytest.fixture(scope="session")
-def dynamic_case_result_reporter(
-    pytestconfig: pytest.Config,
-) -> DynamicResultProcessor | None:
-    """获取动态模型全局唯一的用例结果上报器。"""
-
-    return get_dynamic_model_runtime(
-        pytestconfig,
-    ).case_result_reporter
+def dynamic_case_result_reporter(pytestconfig: pytest.Config) -> DynamicResultProcessor:
+    """同一会话共用一个结果处理器。"""
+    return get_dynamic_model_runtime(pytestconfig).case_result_reporter
 
 
 @pytest.fixture(scope="session")
-def dynamic_capture_service(
-    pytestconfig: pytest.Config,
-) -> DynamicModelCaptureService:
-    """获取动态模型全局唯一的日志采集服务。"""
-
+def dynamic_capture_service(pytestconfig: pytest.Config) -> DynamicModelCaptureService | None:
+    """关闭性能采集时不创建采集服务。"""
     return get_dynamic_model_runtime(pytestconfig).capture_service
 
 
-@pytest.fixture(scope="function", autouse=True)
+def _record_capture_failure(reporter, context, stage, error):
+    try:
+        reporter.record_capture_failure(context, stage, error)
+    except Exception:
+        _logger.exception("无法保存采集错误：serial=%s", context["serial"])
+
+
+@pytest.fixture(scope="function")
 def dynamic_case_capture(
+    dynamic_main_device_info: dict[str, Any],
     dynamic_pre_case_recovery: None,
-    pytestconfig: pytest.Config,
-    device_specs: tuple[DeviceSpec, ...],
     case_artifacts: CaseArtifacts,
     dynamic_case_time_context: CaseTimeContext | None,
-    dynamic_upload_context: dict[str, Any],
-    dynamic_capture_service: DynamicModelCaptureService,
-    dynamic_case_result_reporter: DynamicResultProcessor | None,
+    dynamic_case_context: dict[str, Any],
+    dynamic_capture_service: DynamicModelCaptureService | None,
+    dynamic_case_result_reporter: DynamicResultProcessor,
 ) -> Generator[None, None, None]:
-    """在动态模型用例执行期间采集并异步上报 case 日志和 Trace。"""
-
-    if not device_specs:
-        raise pytest.UsageError("动态模型需要设备；请在项目配置中设置 testbeds 并选择 --testbed。")
-    main_device = device_specs[0]
-    for spec in device_specs:
-        if spec.name == "main":
-            main_device = spec
-            break
-
-    serial = main_device.serial
-    logs_dir = case_artifacts.case_dir / "logs"
-    traces_dir = case_artifacts.case_dir / "traces"
-
-    task_context = {**dynamic_upload_context, "serial": serial}
-    try:
-        dynamic_capture_service.prepare_case(serial=serial, logs_dir=logs_dir)
-    except Exception as error:
-        if dynamic_case_result_reporter is not None:
-            try:
-                dynamic_case_result_reporter.record_capture_failure(task_context, error)
-            except Exception:
-                logging.getLogger("exfw.fixture.dynamic_model_capture").exception("保存采集失败状态失败")
-        raise
+    """在用例前后采集，清单保存成功后才释放 Trace 记录并提交解析。"""
+    serial = dynamic_main_device_info["serial"]
+    service = dynamic_capture_service
+    reporter = dynamic_case_result_reporter
+    if service is not None:
+        try:
+            service.prepare_case(logs_dir=case_artifacts.case_dir / "logs")
+        except Exception as error:
+            _record_capture_failure(reporter, {**dynamic_case_context, "serial": serial}, "prepare", error)
+            raise
 
     try:
         yield
     finally:
-        try:
-            capture_status, traces, snapshot = dynamic_capture_service.finish_case(
-                serial=serial, logs_dir=logs_dir, traces_dir=traces_dir,
-                root_dir=case_artifacts.root_dir, time_context=dynamic_case_time_context,
-            )
+        # 等用例清理完再取快照，包含最后一次动作统计和 call 阶段的失败现场。
+        context = {**dynamic_case_context, "serial": serial}
+        if service is None:
+            reporter.submit_case_result(context)
+        else:
+            _finish_case_capture(service, reporter, context, case_artifacts, dynamic_case_time_context)
 
-            task_context = {**dynamic_upload_context, "serial": serial}
 
-            logs = []
-            for item in capture_status.get("items", []):
-                if item.get("name") == "trace":
-                    continue
-                entry = dict(item)
-                if entry.get("path"):
-                    path = Path(entry["path"])
-                    try:
-                        entry["path"] = path.relative_to(case_artifacts.root_dir).as_posix()
-                    except ValueError:
-                        entry["path"] = None
-                logs.append(entry)
-            # 日志条目已单独保存，采集状态只保留汇总及 Trace 操作状态。
-            capture_status = {
-                "status": capture_status["status"],
-                "items": [{key: value for key, value in item.items() if key != "path"}
-                          for item in capture_status.get("items", []) if item.get("name") == "trace"],
-            }
-            # 确认 session 保存成功后才能释放 AW 中的 Trace 记录。
-            get_session_result_store(pytestconfig).update_case_extension(
-                case_artifacts.round_no, case_artifacts.case_id, task_context["nodeid"],
-                "dynamic_model", {"traces": traces, "logs": logs, "capture": capture_status},
-            )
-            dynamic_capture_service.acknowledge_traces(serial, snapshot)
+def _finish_case_capture(
+    service: DynamicModelCaptureService,
+    reporter: DynamicResultProcessor,
+    context: dict[str, Any],
+    artifacts: CaseArtifacts,
+    time_context: CaseTimeContext | None,
+) -> None:
+    serial = context["serial"]
+    logs_dir = artifacts.case_dir / "logs"
+    traces_dir = artifacts.case_dir / "traces"
+    try:
+        capture, snapshot = service.finish_case(
+            logs_dir=logs_dir, traces_dir=traces_dir,
+            root_dir=artifacts.root_dir, time_context=time_context,
+        )
+    except Exception as error:
+        _logger.exception("用例采集失败：serial=%s, logs_dir=%s", serial, logs_dir)
+        _record_capture_failure(reporter, context, "finish", error)
+        return
 
-            if dynamic_case_result_reporter is not None:
-                dynamic_case_result_reporter.submit_case_result(
-                    task_context=task_context,
-                    trace_scenes={t["name"]: t.get("description") or "" for t in traces if t.get("name")},
-                    log_path=logs_dir,
-                    trace_path=traces_dir,
-                    brand=getattr(main_device, "brand", "Honor"),
-                    capture_status=capture_status,
-                )
+    if not reporter.save_capture(context, capture):
+        return
 
-        except Exception as error:
-            if dynamic_case_result_reporter is not None:
-                try:
-                    dynamic_case_result_reporter.record_capture_failure(task_context, error)
-                except Exception:
-                    logging.getLogger("exfw.fixture.dynamic_model_capture").exception("保存采集失败状态失败")
-            logging.getLogger("exfw.fixture.dynamic_model_capture").exception(
-                "动态模型 case 日志解析任务提交失败：serial=%s, logs_dir=%s",
-                serial,
-                logs_dir,
-            )
+    try:
+        service.acknowledge_traces(snapshot)
+    except Exception:
+        _logger.exception("释放已保存的 Trace 记录失败：serial=%s", serial)
+    reporter.process_artifacts(context, capture)

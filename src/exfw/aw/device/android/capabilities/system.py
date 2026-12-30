@@ -6,12 +6,16 @@ import time
 import uiautomator2 as u2
 
 from ...errors import OperationError
-from ..backends.adb import wait_for_device_online
+from ..adb import wait_for_device_online
 from .base import AndroidCapability
 
 
 class SystemCapability(AndroidCapability):
     def screen_state(self) -> str | None:
+        """查询亮灭屏状态。
+
+        返回 AWAKE、SLEEP 或 None；未知状态不可当作已灭屏。
+        """
         output = self.shell_cmd("dumpsys power | grep mWakefulness=")
 
         if "Awake" in output:
@@ -22,7 +26,10 @@ class SystemCapability(AndroidCapability):
         return None
 
     def lock(self):
-        """锁屏"""
+        """灭屏。
+
+        先查询屏幕状态，必要时使屏幕休眠。
+        """
         screen_state = self.screen_state()
         if screen_state is None:
             raise OperationError("cannot get screen_state")
@@ -33,7 +40,10 @@ class SystemCapability(AndroidCapability):
         self.device.screen_off()
 
     def unlock(self):
-        """解锁, 只能亮屏，需要滑动解锁"""
+        """唤醒并尝试解锁。
+
+        仅尝试解除普通锁屏，不能输入密码。
+        """
         screen_state = self.screen_state()
         if screen_state is None:
             raise OperationError("cannot get screen_state")
@@ -45,12 +55,10 @@ class SystemCapability(AndroidCapability):
         self.shell_cmd("wm dismiss-keyguard")
 
     def top_activity(self) -> tuple[str | None, str | None]:
-        """获取当前前台包名和 Activity 名称。
+        """读取前台页面。
 
-        返回:
-            (package_name, activity_name)
-            解析失败时返回 (None, None)
-            特殊系统窗口时返回 (None, window_name)
+        返回 (包名, 完整 Activity 类名)。解析失败可能为 (None, None)，
+        特殊系统窗口可能为 (None, 窗口名)。
         """
         output = self.shell_cmd(
             "dumpsys window displays | grep mCurrentFocus", timeout=3
@@ -90,7 +98,11 @@ class SystemCapability(AndroidCapability):
             return None, None
 
     def monotonic_time(self) -> float:
-        """获取手机当前的单调时间戳 (秒), 可以和trace对齐."""
+        """读取单调时间。
+
+        返回设备单调秒数，用于计算经过时长，失败可能返回 0.0。
+        可用于与 Trace 对齐。
+        """
         result = self.shell_cmd("cat /proc/uptime")
         if not result:  # 拦截空字符串，避免触发异常处理的开销
             return 0.0
@@ -101,7 +113,11 @@ class SystemCapability(AndroidCapability):
             return 0.0
 
     def absolute_time(self) -> float:
-        """获取手机当前的绝对时间戳 (秒), 用于和 Logcat 日期对齐"""
+        """读取绝对时间。
+
+        返回设备 Unix 时间戳，单位秒，失败可能返回 0.0。
+        可用于与 Logcat 日期对齐。
+        """
         result = self.shell_cmd("date +%s.%N")
         if not result:
             return 0.0
@@ -112,7 +128,10 @@ class SystemCapability(AndroidCapability):
             return 0.0
 
     def get_detail_info(self) -> dict:
-        """获取当前设备详细信息"""
+        """查询设备详情。
+
+        返回包含型号、SDK 等信息的字典。
+        """
         width = 0
         height = 0
 
@@ -174,11 +193,9 @@ class SystemCapability(AndroidCapability):
         }
 
     def reboot_device(self, reboot_wait: int = 300) -> u2.Device:
-        """重启设备，会等待设备重启完成，返回新设备对象
-        arg:
-            - reboot_wait: 重启等待时间，单位秒，默认 300
-        return:
-            - u2.Device: 新设备对象
+        """重启设备。
+
+        重启并重新连接，reboot_wait 单位秒；返回新的 UIAutomator 对象，旧页面对象需重新查询。
         """
 
         try:
@@ -195,5 +212,9 @@ class SystemCapability(AndroidCapability):
             raise
 
     def reset_uiautomator_service(self):
-        """使用连接后端统一重置服务并验证 UI 请求。"""
+        """重置自动化服务。
+
+        清理并重启 UIAutomator 服务，仅用于服务异常恢复。
+        通过连接后端统一重置服务并验证 UI 请求。
+        """
         self.connection.reset_uiautomator_service()

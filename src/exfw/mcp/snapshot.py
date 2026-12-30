@@ -1,12 +1,11 @@
 """同一轮观察只采集一次。列表、详细查询和截图共用这一轮的数据。"""
 
-from collections import Counter
-from functools import cached_property
-from itertools import combinations
+import re
 
 import cv2
 
-from exfw.aw.observation import capture_screen, encode_screen_jpeg, read_tree, visible_bounds
+from exfw.aw.device.ui_tree import UiNode, node_matcher
+from exfw.aw.observation import capture_screen, encode_screen_jpeg, node_selector, read_tree
 
 
 def _script_ratio(pixel: int, side: int) -> float:
@@ -24,10 +23,10 @@ class Snapshot:
         self.nodes = {}
         self.ids = dict(zip(controls, (c.id for c in self.screen.controls), strict=True))
         for index, node in enumerate(root.iter("node"), 1):
-            bounds = visible_bounds(node, self.screen.size)
-            if bounds:
+            ui = UiNode(node, self.screen.size)
+            if ui.bounds is not None:
                 key = self.ids.setdefault(node, f"n{index}")
-                self.nodes[key] = (node, bounds)
+                self.nodes[key] = (node, ui)
         self.image = None
         self.image_error = None
         try:
@@ -57,62 +56,44 @@ class Snapshot:
     def element(self, key, detail=False):
         if key not in self.nodes:
             raise ValueError("当前观察中没有该元素，请检查 element_id")
-        node, bounds = self.nodes[key]
-        data = {"element_id": key, "bounds": self.normalize(bounds[:2]) + self.normalize(bounds[2:])}
-        for name, attr in (("text", "text"), ("description", "content-desc"),
-                           ("resource_id", "resource-id"), ("class_name", "class")):
-            if node.get(attr) and not (name == "text" and node.get("password") == "true"):
-                data[name] = node.get(attr)
+        node, ui = self.nodes[key]
+        bounds = ui.bounds
+        data = {"element_id": key, "bounds": self.normalize(bounds[:2]) + self.normalize(bounds[2:]),
+                **node_selector(node)}
         if detail:
             data["parent_id"] = self.ids.get(node.getparent())
             data["child_ids"] = [self.ids[c] for c in node if c in self.ids]
-            for attr in ("enabled", "clickable", "long-clickable", "scrollable", "checkable",
-                         "checked", "selected", "focused", "focusable", "editable", "password"):
-                if attr in node.attrib:
-                    data[attr.replace("-", "_")] = node.get(attr) == "true"
+            # 定位字段已由 node_selector 统一命名并遮蔽密码值，其余属性只在详情中展开。
+            for attr, value in node.items():
+                if not value or attr in ("class", "resource-id", "content-desc", "text", "bounds"):
+                    continue
+                if value in ("true", "false"):
+                    data.setdefault(attr.replace("-", "_"), value == "true")
+                elif node.get("password") != "true":
+                    data.setdefault(attr, value)
         return data
 
-    @staticmethod
-    def _selectors(item):
-        # 从已脱敏的节点提取，直接使用框架点击参数名。
-        fields = [(arg, item[key]) for key, arg in (("resource_id", "resourceId"),
-                  ("description", "description"), ("text", "text")) if item.get(key, "").strip()]
-        for size in range(1, len(fields) + 1):
-            yield from combinations(fields, size)
-
-    @cached_property
-    def _selector_counts(self):
-        # 在整轮可见树中统计，不能只看关键词过滤后的当前页。
-        return Counter(selector for key in self.nodes for selector in self._selectors(self.element(key)))
-
-    def locators(self, item):
-        """优先返回唯一的单属性，单属性都重复时再考虑最短组合。"""
-        result = []
-        for selector in self._selectors(item):
-            if result and len(selector) > len(result[0]):
-                break
-            if self._selector_counts[selector] == 1:
-                result.append(dict(selector))
-        return result
-
-    def search(self, filters, contains, detail, offset, limit, keyword=None):
+    def search(self, filters, *, element_id=None, parent_id=None, contains=None, keyword=None,
+               detail=False, offset=0, limit=40):
         matches = []
         term = keyword.strip().casefold() if keyword else ""
-        for key in self.nodes:
-            if filters.get("element_id") and key != filters["element_id"]:
+        try:
+            match = node_matcher(textContains=contains, **filters)
+        except re.error as error:
+            raise ValueError(f"定位正则无效，{error}") from error
+        for key, (node, ui) in self.nodes.items():
+            if element_id is not None and key != element_id:
                 continue
-            item = self.element(key, detail or filters.get("parent_id") is not None)
-            if any(value is not None and item.get(k) != value for k, value in filters.items()):
+            if parent_id is not None and self.ids.get(node.getparent()) != parent_id:
                 continue
-            if contains and contains not in item.get("text", ""):
+            if not match(ui):
                 continue
-            if term and not any(term in item.get(field, "").casefold()
-                                for field in ("text", "description", "resource_id")):
+            if term and not any(term in value.casefold() for value in (ui.text, ui.description, ui.resource_id)):
                 continue
             matches.append(key)
         result = {"observation_id": self.screen.id, "total": len(matches),
                   "elements": [self.element(k, detail) for k in matches[offset:offset + limit]]}
-        if not matches and (term or contains or filters.get("text")):
+        if not matches and (term or contains or filters):
             result["hint"] = "本轮可见控件中未匹配。"
             if self.image is not None:
                 result["hint"] += "可用 get_screenshot 查看本轮画面。"
@@ -127,12 +108,11 @@ class Snapshot:
 
     def target(self, element_id, point):
         if (element_id is None) == (point is None):
-            raise ValueError("请提供唯一定位属性，或从 element_id 和 point_1000 中选择一个")
+            raise ValueError("请从 element_id 和 point_1000 中选择一个")
         evidence = {}
         if element_id is not None:
             evidence["element"] = self.element(element_id, True)
-            _, (x1, y1, x2, y2) = self.nodes[element_id]
-            pixel = ((x1 + x2) // 2, (y1 + y2) // 2)
+            pixel = self.nodes[element_id][1].center
         else:
             pixel = self.pixel(point)
         point = tuple(_script_ratio(px, side) for px, side in zip(pixel, self.screen.size))

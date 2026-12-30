@@ -8,7 +8,7 @@ python -m exfw.models.dynamic.preset --project-config project.yaml
 python -m exfw.models.dynamic.preset --project-config project.yaml --compilation-timeout 3600
 ```
 
-未指定配置时，从当前目录向上查找 project.yaml。只读取配置中 testbeds 的 main 手机，按配置顺序去重 SN 并串行处理，不要求测试用例目录、型号或 driver，不查询设备 build，不创建 Runner 结果目录。
+未指定配置时，从当前目录向上查找项目 YAML。每个测试床需要且只能有一台主设备。预置命令按配置顺序对主设备序列号去重并串行处理。可省略任务名、用例目录、设备型号和驱动。预置不会查询设备版本或创建测试结果目录。
 
 ```yaml
 testbeds:
@@ -40,7 +40,7 @@ prepare_device("device-serial", compilation_timeout=1800)
 optimize_compilation("device-serial", timeout=1800)
 ```
 
-成功返回 None，失败抛 PreparationError，包含 SN、步骤和输出。模块不依赖 pytest、Runner、fixture 或设备 driver，仅使用标准库及 PATH 中的 adb；所有命令限定指定 SN。
+成功返回 None，失败抛 PreparationError，包含 SN、步骤和输出。预置操作只依赖标准库和 PATH 中的 adb，所有命令限定指定 SN。命令行入口使用项目已有的 PyYAML 和 Pydantic v2 校验配置，无需加载 pytest、Runner 或设备驱动。
 
 设备应已具备 remount/系统文件写入权限。不自动 adb root、disable-verity、overlay 清理或额外重启；失败不自动回滚，此前写入可能已生效。普通命令超时30秒、文件传输60秒，编译独立超时默认1800秒。原始和修改文件使用临时目录，退出后清理，不持久化备份。
 
